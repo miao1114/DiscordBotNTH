@@ -1,0 +1,344 @@
+"use client";
+
+import React from "react";
+import { useDraggable, useDroppable } from "@dnd-kit/core";
+import { AlertCircle, AlertTriangle, CheckCircle2, Crown, Mic, SlidersHorizontal } from "lucide-react";
+import { SECTS, TEAM_RULES } from "@shared/constants";
+import { FormationDivisionConfig } from "@shared/divisionConfig";
+import { FormationValidationIssue, normalizeToVanSkill } from "@shared/validation";
+import { PlacedSlotState, TapSelection } from "./types";
+
+interface TeamGridProps {
+  layout: FormationDivisionConfig[];
+  slots: PlacedSlotState[];
+  issues: FormationValidationIssue[];
+  tapMode: boolean;
+  tapSelection: TapSelection | null;
+  onTapSlot: (coord: {
+    divisionIndex: number;
+    teamIndex: number;
+    slotIndex: number;
+    discordId: string | null;
+  }) => void;
+  onOpenSlotEditor: (slot: PlacedSlotState) => void;
+}
+
+function SlotRow({
+  divisionIndex,
+  teamIndex,
+  slotIndex,
+  placed,
+  tapMode,
+  isSelected,
+  onTap,
+  onEdit,
+}: {
+  divisionIndex: number;
+  teamIndex: number;
+  slotIndex: number;
+  placed: PlacedSlotState | undefined;
+  tapMode: boolean;
+  isSelected: boolean;
+  onTap: () => void;
+  onEdit: () => void;
+}) {
+  const dropId = `slot:${divisionIndex}:${teamIndex}:${slotIndex}`;
+  const { setNodeRef: setDropRef, isOver } = useDroppable({
+    id: dropId,
+    data: { kind: "SLOT", divisionIndex, teamIndex, slotIndex },
+  });
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setDragRef,
+    isDragging,
+  } = useDraggable({
+    id: `placed:${divisionIndex}:${teamIndex}:${slotIndex}`,
+    data: {
+      kind: "SLOT",
+      divisionIndex,
+      teamIndex,
+      slotIndex,
+      discordId: placed?.discordId ?? null,
+    },
+    disabled: tapMode || !placed,
+  });
+
+  if (!placed) {
+    return (
+      <div
+        ref={setDropRef}
+        onClick={onTap}
+        className={`flex h-10 items-center justify-between rounded-lg border border-dashed px-2.5 text-[11px] transition ${
+          isOver
+            ? "border-indigo-400 bg-indigo-500/20 text-indigo-200"
+            : isSelected
+              ? "border-indigo-400 bg-indigo-500/15 text-indigo-200"
+              : "border-gray-800 bg-gray-950/40 text-gray-600 hover:border-gray-700"
+        } ${tapMode ? "cursor-pointer" : ""}`}
+      >
+        <span>Ô #{slotIndex}</span>
+        <span className="text-[10px]">Trống</span>
+      </div>
+    );
+  }
+
+  const sect = SECTS[placed.sectCode];
+  const skillType = normalizeToVanSkill(placed.assignedSkill);
+  const shortSkill =
+    skillType === "LUU_PHONG"
+      ? "Lưu Phong"
+      : skillType === "TRUONG_CA_DIEP_VU"
+        ? "Trường Ca"
+        : null;
+
+  return (
+    <div
+      ref={(node) => {
+        setDropRef(node);
+        setDragRef(node);
+      }}
+      {...(tapMode ? {} : listeners)}
+      {...(tapMode ? {} : attributes)}
+      onClick={onTap}
+      style={{ borderLeftColor: sect.colorHex, borderLeftWidth: 3 }}
+      className={`group flex h-10 select-none items-center justify-between gap-1.5 rounded-lg border px-2 text-xs transition ${
+        isOver
+          ? "border-indigo-400 bg-indigo-500/25"
+          : isSelected
+            ? "border-indigo-400 bg-indigo-500/20 ring-2 ring-indigo-400/60"
+            : "border-gray-800 bg-gray-950/85 hover:border-gray-700"
+      } ${isDragging ? "opacity-40" : "opacity-100"} ${
+        tapMode ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"
+      }`}
+    >
+      <div className="flex min-w-0 items-center gap-1.5">
+        <img
+          src={`/icons/${sect.iconFile}`}
+          alt={sect.shortName}
+          className="h-5 w-5 shrink-0 object-contain"
+        />
+        <span className="truncate font-semibold text-white">{placed.ingameName}</span>
+        {placed.isGuest && (
+          <span className="shrink-0 rounded bg-cyan-500/20 px-1 py-0.5 text-[9px] font-bold text-cyan-300">
+            [Scrim]
+          </span>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1">
+        {placed.isTeamLead && (
+          <span
+            title="Team Lead"
+            className="inline-flex items-center rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-bold text-amber-300"
+          >
+            <Crown className="h-3 w-3" />
+          </span>
+        )}
+        {placed.hasMic && (
+          <span
+            title="Có mic"
+            className="inline-flex items-center rounded bg-emerald-500/20 px-1 py-0.5 text-[10px] text-emerald-300"
+          >
+            <Mic className="h-3 w-3" />
+          </span>
+        )}
+        {shortSkill && (
+          <span className="rounded bg-pink-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-pink-200">
+            {shortSkill}
+          </span>
+        )}
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit();
+          }}
+          title="Chỉnh tag / skill / gỡ"
+          className="rounded p-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function TeamGrid({
+  layout,
+  slots,
+  issues,
+  tapMode,
+  tapSelection,
+  onTapSlot,
+  onOpenSlotEditor,
+}: TeamGridProps) {
+  const slotMap = new Map<string, PlacedSlotState>();
+  for (const s of slots) {
+    slotMap.set(`${s.divisionIndex}:${s.teamIndex}:${s.slotIndex}`, s);
+  }
+
+  return (
+    <div className="space-y-6">
+      {layout.map((division) => {
+        const divIssues = issues.filter(
+          (i) => i.divisionIndex === division.divisionIndex && i.scope === "DIVISION"
+        );
+        const divHasErr = divIssues.some((i) => i.level === "error");
+        const divHasWarn = divIssues.some((i) => i.level === "warning");
+
+        const divPlacedCount = slots.filter(
+          (s) => s.divisionIndex === division.divisionIndex
+        ).length;
+
+        return (
+          <section
+            key={`${division.divisionIndex}-${division.divisionKey}`}
+            className="rounded-2xl border border-gray-800 bg-[#121622] p-3.5 sm:p-4"
+          >
+            {/* Header Đoàn */}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 pb-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-md bg-indigo-500/20 px-2 py-0.5 text-xs font-bold text-indigo-300">
+                  Đoàn {division.divisionIndex}
+                </span>
+                <h3 className="text-sm font-bold text-white sm:text-base">{division.name}</h3>
+                <span className="text-xs text-gray-400">
+                  ({divPlacedCount}/{division.teams.length * TEAM_RULES.TEAM_SIZE})
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {divPlacedCount > 0 && !divHasErr && !divHasWarn && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Đoàn hợp lệ
+                  </span>
+                )}
+                {divIssues.map((iss, idx) => (
+                  <span
+                    key={idx}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
+                      iss.level === "error"
+                        ? "bg-rose-500/20 text-rose-200"
+                        : "bg-amber-500/20 text-amber-200"
+                    }`}
+                  >
+                    {iss.level === "error" ? (
+                      <AlertCircle className="h-3.5 w-3.5" />
+                    ) : (
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                    )}
+                    {iss.message}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Grid các Team */}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-2">
+              {division.teams.map((team) => {
+                const teamIssues = issues.filter(
+                  (i) =>
+                    i.divisionIndex === division.divisionIndex &&
+                    i.teamIndex === team.teamIndex
+                );
+                const teamCount = slots.filter(
+                  (s) =>
+                    s.divisionIndex === division.divisionIndex &&
+                    s.teamIndex === team.teamIndex
+                ).length;
+
+                const hasErr = teamIssues.some((i) => i.level === "error");
+                const hasWarn = teamIssues.some((i) => i.level === "warning");
+
+                const badgeCls =
+                  teamCount === 0
+                    ? "bg-gray-800 text-gray-400"
+                    : hasErr
+                      ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                      : hasWarn
+                        ? "bg-amber-500/20 text-amber-200 border border-amber-500/40"
+                        : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+
+                return (
+                  <div
+                    key={team.teamIndex}
+                    className="rounded-xl border border-gray-800/90 bg-[#0e111a] p-3"
+                  >
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-white sm:text-sm">
+                        {team.name}
+                      </div>
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badgeCls}`}>
+                        {teamCount}/{TEAM_RULES.TEAM_SIZE}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {[1, 2, 3, 4, 5, 6].map((slotIdx) => {
+                        const placed = slotMap.get(
+                          `${division.divisionIndex}:${team.teamIndex}:${slotIdx}`
+                        );
+                        const isSelected =
+                          tapSelection?.kind === "SLOT" &&
+                          tapSelection.divisionIndex === division.divisionIndex &&
+                          tapSelection.teamIndex === team.teamIndex &&
+                          tapSelection.slotIndex === slotIdx;
+
+                        return (
+                          <SlotRow
+                            key={slotIdx}
+                            divisionIndex={division.divisionIndex}
+                            teamIndex={team.teamIndex}
+                            slotIndex={slotIdx}
+                            placed={placed}
+                            tapMode={tapMode}
+                            isSelected={isSelected}
+                            onTap={() =>
+                              onTapSlot({
+                                divisionIndex: division.divisionIndex,
+                                teamIndex: team.teamIndex,
+                                slotIndex: slotIdx,
+                                discordId: placed?.discordId ?? null,
+                              })
+                            }
+                            onEdit={() => {
+                              if (placed) onOpenSlotEditor(placed);
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    {teamIssues.length > 0 && (
+                      <div className="mt-2.5 space-y-1 border-t border-gray-800/80 pt-2">
+                        {teamIssues.map((iss, idx) => (
+                          <div
+                            key={idx}
+                            className={`flex items-start gap-1.5 text-[11px] ${
+                              iss.level === "error" ? "text-rose-300" : "text-amber-300"
+                            }`}
+                          >
+                            {iss.level === "error" ? (
+                              <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
+                            ) : (
+                              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                            )}
+                            <span>{iss.message}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

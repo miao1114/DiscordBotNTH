@@ -1,0 +1,333 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { useDraggable, useDroppable } from "@dnd-kit/core";
+import { ChevronDown, ChevronUp, Search, Shield, Users } from "lucide-react";
+import { SECT_LIST, SECTS, SectCode } from "@shared/constants";
+import { FormationDivisionConfig, getDivisionShortLabel } from "@shared/divisionConfig";
+import { PoolPlayerView, TapSelection } from "./types";
+
+interface PoolPanelProps {
+  mainPlayers: PoolPlayerView[];
+  reservePlayers: PoolPlayerView[];
+  layout: FormationDivisionConfig[];
+  protectMinSupportRoles: boolean;
+  onToggleProtectSupport: (val: boolean) => void;
+  tapMode: boolean;
+  tapSelection: TapSelection | null;
+  onTapPoolPlayer: (discordId: string) => void;
+  onTapPoolBackground: () => void;
+  mobileOpen: boolean;
+  onToggleMobileOpen: () => void;
+}
+
+function PoolPlayerCard({
+  player,
+  layout,
+  tapMode,
+  isSelected,
+  onSelect,
+}: {
+  player: PoolPlayerView;
+  layout: FormationDivisionConfig[];
+  tapMode: boolean;
+  isSelected: boolean;
+  onSelect: () => void;
+}) {
+  const sect = SECTS[player.sectCode];
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `pool:${player.discordId}`,
+    data: { kind: "POOL", discordId: player.discordId },
+    disabled: tapMode,
+  });
+
+  const topDivLabel = player.topDivision
+    ? `${getDivisionShortLabel(player.topDivision.divisionKey, layout)} (${player.topDivision.count})`
+    : null;
+
+  return (
+    <div
+      ref={setNodeRef}
+      {...(tapMode ? {} : listeners)}
+      {...(tapMode ? {} : attributes)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect();
+      }}
+      style={{ borderLeftColor: sect.colorHex, borderLeftWidth: 3 }}
+      className={`group flex select-none items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition ${
+        isSelected
+          ? "border-indigo-400 bg-indigo-500/20 ring-2 ring-indigo-400/60"
+          : "border-gray-800 bg-gray-950/80 hover:border-gray-700"
+      } ${isDragging ? "opacity-40" : "opacity-100"} ${
+        tapMode ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"
+      }`}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <img
+          src={`/icons/${sect.iconFile}`}
+          alt={sect.name}
+          className="h-6 w-6 shrink-0 object-contain"
+        />
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate font-semibold text-white">{player.ingameName}</span>
+            {player.isGuest && (
+              <span className="shrink-0 rounded bg-cyan-500/20 px-1 py-0.5 text-[10px] font-semibold text-cyan-300">
+                [Scrim]
+              </span>
+            )}
+            {player.isRoleProtected && (
+              <span
+                title="Được giữ suất TV/TY tối thiểu"
+                className="inline-flex shrink-0 items-center text-emerald-400"
+              >
+                <Shield className="h-3 w-3" />
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1 text-[10px] text-gray-400">
+            <span>{sect.shortName}</span>
+            {player.matchesPlayed > 0 && (
+              <>
+                <span>•</span>
+                <span>{player.matchesPlayed} trận</span>
+              </>
+            )}
+            {topDivLabel && (
+              <>
+                <span>•</span>
+                <span className="text-indigo-300">hay đi {topDivLabel}</span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function PoolPanel({
+  mainPlayers,
+  reservePlayers,
+  layout,
+  protectMinSupportRoles,
+  onToggleProtectSupport,
+  tapMode,
+  tapSelection,
+  onTapPoolPlayer,
+  onTapPoolBackground,
+  mobileOpen,
+  onToggleMobileOpen,
+}: PoolPanelProps) {
+  const [sectFilter, setSectFilter] = useState<SectCode | "ALL">("ALL");
+  const [search, setSearch] = useState<string>("");
+
+  const { setNodeRef: setPoolDropRef, isOver: isOverPool } = useDroppable({
+    id: "pool-dropzone",
+    data: { kind: "POOL_DROP" },
+  });
+
+  const allRemaining = useMemo(
+    () => [...mainPlayers, ...reservePlayers],
+    [mainPlayers, reservePlayers]
+  );
+
+  const sectCounts = useMemo(() => {
+    const map: Record<SectCode, number> = {
+      TO_VAN: 0,
+      THIET_Y: 0,
+      CUU_LINH: 0,
+      THAN_TUONG: 0,
+      HUYET_HA: 0,
+      TOAI_MONG: 0,
+      LONG_NGAM: 0,
+      HUYEN_CO: 0,
+    };
+    for (const p of allRemaining) {
+      map[p.sectCode] += 1;
+    }
+    return map;
+  }, [allRemaining]);
+
+  const filterFn = (p: PoolPlayerView) => {
+    if (sectFilter !== "ALL" && p.sectCode !== sectFilter) return false;
+    if (search.trim().length > 0) {
+      return p.ingameName.toLowerCase().includes(search.trim().toLowerCase());
+    }
+    return true;
+  };
+
+  const filteredMain = mainPlayers.filter(filterFn);
+  const filteredReserve = reservePlayers.filter(filterFn);
+
+  const content = (
+    <div
+      ref={setPoolDropRef}
+      onClick={() => {
+        if (tapSelection?.kind === "SLOT") {
+          onTapPoolBackground();
+        }
+      }}
+      className={`flex h-full flex-col rounded-xl border bg-[#121622] transition ${
+        isOverPool ? "border-indigo-500 ring-2 ring-indigo-500/40" : "border-gray-800"
+      }`}
+    >
+      <div className="space-y-2.5 border-b border-gray-800 p-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+            <Users className="h-4 w-4 text-indigo-400" />
+            Pool chưa xếp ({allRemaining.length})
+          </div>
+          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-gray-300">
+            <input
+              type="checkbox"
+              checked={protectMinSupportRoles}
+              onChange={(e) => onToggleProtectSupport(e.target.checked)}
+              className="rounded border-gray-700 bg-gray-950 text-indigo-500"
+            />
+            Giữ suất TV/TY tối thiểu
+          </label>
+        </div>
+
+        {/* Ô tìm theo tên In-game */}
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-gray-500" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm tên In-game..."
+            className="w-full rounded-lg border border-gray-800 bg-gray-950 py-1.5 pl-8 pr-2.5 text-xs text-white outline-none focus:border-indigo-500"
+          />
+        </div>
+
+        {/* Chip lọc đếm dư theo 8 phái */}
+        <div className="flex flex-wrap gap-1">
+          <button
+            type="button"
+            onClick={() => setSectFilter("ALL")}
+            className={`rounded-md px-2 py-1 text-[11px] font-medium ${
+              sectFilter === "ALL"
+                ? "bg-indigo-600 text-white"
+                : "bg-gray-900 text-gray-400 hover:text-white"
+            }`}
+          >
+            Tất cả ({allRemaining.length})
+          </button>
+          {SECT_LIST.map((sect) => (
+            <button
+              key={sect.code}
+              type="button"
+              onClick={() =>
+                setSectFilter((prev) => (prev === sect.code ? "ALL" : sect.code))
+              }
+              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium ${
+                sectFilter === sect.code
+                  ? "bg-indigo-600 text-white"
+                  : "bg-gray-900 text-gray-300 hover:bg-gray-800"
+              }`}
+            >
+              <img
+                src={`/icons/${sect.iconFile}`}
+                alt={sect.shortName}
+                className="h-3.5 w-3.5 object-contain"
+              />
+              {sect.shortName} {sectCounts[sect.code]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Danh sách 2 nhóm */}
+      <div className="flex-1 space-y-4 overflow-y-auto p-3">
+        <div>
+          <div className="mb-2 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+            <span>Suất chính ưu tiên ({filteredMain.length})</span>
+            <span className="text-[10px] font-normal text-gray-500">Top 60</span>
+          </div>
+          {filteredMain.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-gray-800 p-3 text-center text-[11px] text-gray-500">
+              Không còn ai trong nhóm chính.
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {filteredMain.map((p) => (
+                <PoolPlayerCard
+                  key={p.discordId}
+                  player={p}
+                  layout={layout}
+                  tapMode={tapMode}
+                  isSelected={
+                    tapSelection?.kind === "POOL" &&
+                    tapSelection.discordId === p.discordId
+                  }
+                  onSelect={() => onTapPoolPlayer(p.discordId)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <div className="mb-2 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-amber-300">
+            <span>Dự bị từ #61+ ({filteredReserve.length})</span>
+          </div>
+          {filteredReserve.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-gray-800 p-3 text-center text-[11px] text-gray-500">
+              Không có người dự bị.
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {filteredReserve.map((p) => (
+                <PoolPlayerCard
+                  key={p.discordId}
+                  player={p}
+                  layout={layout}
+                  tapMode={tapMode}
+                  isSelected={
+                    tapSelection?.kind === "POOL" &&
+                    tapSelection.discordId === p.discordId
+                  }
+                  onSelect={() => onTapPoolPlayer(p.discordId)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {/* PC Sidebar cố định >= 1024px */}
+      <aside className="hidden lg:block lg:w-80 lg:shrink-0">
+        <div className="sticky top-20 h-[calc(100vh-6rem)]">{content}</div>
+      </aside>
+
+      {/* Mobile Bottom Drawer < 1024px */}
+      <div className="fixed inset-x-0 bottom-0 z-30 lg:hidden">
+        <div className="border-t border-gray-800 bg-[#121622] shadow-2xl">
+          <button
+            type="button"
+            onClick={onToggleMobileOpen}
+            className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white"
+          >
+            <span className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-indigo-400" />
+              Pool chưa xếp: {allRemaining.length} người (Chính {mainPlayers.length} • Dự bị{" "}
+              {reservePlayers.length})
+            </span>
+            {mobileOpen ? (
+              <ChevronDown className="h-4 w-4 text-gray-400" />
+            ) : (
+              <ChevronUp className="h-4 w-4 text-gray-400" />
+            )}
+          </button>
+          {mobileOpen && <div className="h-[55vh] border-t border-gray-800">{content}</div>}
+        </div>
+      </div>
+    </>
+  );
+}
