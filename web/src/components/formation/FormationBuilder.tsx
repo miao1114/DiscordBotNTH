@@ -17,12 +17,14 @@ import {
   ArrowLeft,
   CheckCircle2,
   Eye,
+  FlaskConical,
   Hand,
   Layers,
   Loader2,
   Save,
   Sparkles,
   Trash2,
+  Wand2,
 } from "lucide-react";
 import { SECTS, TEAM_RULES } from "@shared/constants";
 import {
@@ -33,6 +35,7 @@ import {
 } from "@shared/divisionConfig";
 import { splitRosterByPriority } from "@shared/rosterPriority";
 import { normalizeToVanSkill, validateFormation } from "@shared/validation";
+import { createDemoFilledSlots } from "@/lib/demoMockData";
 import ExportPreviewModal from "./ExportPreviewModal";
 import FormationExportCanvas, { renderFormationCanvasToPng } from "./FormationExportCanvas";
 import PoolPanel from "./PoolPanel";
@@ -68,7 +71,15 @@ function dataUrlToPngBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: "image/png" });
 }
 
-export default function FormationBuilder({ eventId }: { eventId: string }) {
+export default function FormationBuilder({
+  eventId,
+  demoData,
+  isDemoMode = false,
+}: {
+  eventId: string;
+  demoData?: EventBuilderPayload;
+  isDemoMode?: boolean;
+}) {
   const [data, setData] = useState<EventBuilderPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -130,6 +141,19 @@ export default function FormationBuilder({ eventId }: { eventId: string }) {
   }, [isDirty]);
 
   useEffect(() => {
+    if (isDemoMode && demoData) {
+      setData(demoData);
+      setTemplates(demoData.templates ?? []);
+      setGlobalNotes(demoData.formation?.global_notes ?? "");
+      setLayout(createDefaultBangChienLayout());
+      setSlots([]);
+      setIsDirty(false);
+      setSaveStatusText("Chế độ Demo");
+      setLoading(false);
+      setLoadError(null);
+      return;
+    }
+
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
@@ -202,7 +226,7 @@ export default function FormationBuilder({ eventId }: { eventId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [eventId]);
+  }, [eventId, isDemoMode, demoData]);
 
   const profileByDiscordId = useMemo(() => {
     const map = new Map<string, MemberProfileDto>();
@@ -674,6 +698,13 @@ export default function FormationBuilder({ eventId }: { eventId: string }) {
 
   async function handleSaveDraft() {
     if (savingDraft) return;
+    if (isDemoMode) {
+      setIsDirty(false);
+      setSaveError(null);
+      setSaveStatusText(`(Demo) Đã lưu tạm lúc ${formatTimeHHmm(new Date())}`);
+      return;
+    }
+
     setSavingDraft(true);
     setSaveError(null);
     setSaveStatusText("Đang lưu...");
@@ -728,6 +759,17 @@ export default function FormationBuilder({ eventId }: { eventId: string }) {
   }, []);
 
   async function handlePublishToDiscord(pngDataUrl: string) {
+    if (isDemoMode) {
+      setIsDirty(false);
+      setSaveStatusText(`(Demo) Đã mô phỏng chốt lúc ${formatTimeHHmm(new Date())}`);
+      return {
+        saved: true,
+        discordSent: true,
+        warning:
+          "Chế độ Demo: Ảnh PNG đã sẵn sàng để bạn bấm 'Tải ảnh PNG' kiểm tra — không gửi tin nhắn thật lên Discord và không ghi DB.",
+      };
+    }
+
     const blob = dataUrlToPngBlob(pngDataUrl);
     const formData = new FormData();
     formData.append("image", blob, "doi-hinh.png");
@@ -945,6 +987,45 @@ export default function FormationBuilder({ eventId }: { eventId: string }) {
           </div>
         </div>
 
+        {isDemoMode && data && (
+          <div className="border-t border-indigo-500/30 bg-indigo-950/50 px-3 py-2 sm:px-5">
+            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-indigo-200">
+                <FlaskConical className="h-4 w-4 shrink-0 text-indigo-400" />
+                <span>
+                  <strong>Chế độ Demo 65 người:</strong> Dữ liệu giả lập 100% — không ghi Supabase, không gửi tin nhắn thật lên Discord.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const filled = createDemoFilledSlots(data, layout);
+                    setSlots(filled);
+                    setTapSelection(null);
+                    setIsDirty(true);
+                    setSaveStatusText("Chưa lưu");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-500"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  Xếp nhanh 60 người mẫu (dư 5 Dự bị)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSlots([]);
+                    setTapSelection(null);
+                  }}
+                  className="rounded-lg border border-gray-700 bg-gray-900 px-2.5 py-1 text-gray-300 hover:bg-gray-800"
+                >
+                  Trả về Pool
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {saveError && (
           <div className="border-t border-rose-500/30 bg-rose-950/50 px-4 py-1.5 text-xs text-rose-200">
             <AlertTriangle className="mr-1.5 inline h-3.5 w-3.5 text-rose-400" />
@@ -1033,6 +1114,7 @@ export default function FormationBuilder({ eventId }: { eventId: string }) {
         currentLayout={layout}
         currentSlots={slots}
         templates={templates}
+        isDemoMode={isDemoMode}
         onClose={() => setStrategyOpen(false)}
         onApplyLayout={(newLayout, remappedSlots) => {
           setLayout(newLayout);

@@ -7,6 +7,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  FlaskConical,
   LogIn,
   LogOut,
   ShieldAlert,
@@ -182,13 +183,22 @@ export default function DashboardHome({
               xuất ảnh PNG có cột Dự bị và gửi thẳng về Discord.
             </p>
           </div>
-          <a
-            href="/api/auth/login"
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#5865F2] px-5 py-3 text-sm font-semibold text-white shadow-lg transition hover:bg-[#4752c4]"
-          >
-            <LogIn className="h-4 w-4" />
-            Đăng nhập bằng Discord
-          </a>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/demo"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-3 text-sm font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
+            >
+              <FlaskConical className="h-4 w-4" />
+              Xem thử Demo (65 người)
+            </Link>
+            <a
+              href="/api/auth/login"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#5865F2] px-5 py-3 text-sm font-semibold text-white shadow-lg transition hover:bg-[#4752c4]"
+            >
+              <LogIn className="h-4 w-4" />
+              Đăng nhập bằng Discord
+            </a>
+          </div>
         </header>
 
         {authError && (
@@ -258,7 +268,14 @@ export default function DashboardHome({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href="/demo"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-3 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            Demo 65 người
+          </Link>
           <div className="flex items-center gap-2.5 rounded-xl border border-gray-800 bg-gray-900/80 px-3 py-2">
             {avatarUrl ? (
               <img

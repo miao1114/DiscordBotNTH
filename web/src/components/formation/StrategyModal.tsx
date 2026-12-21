@@ -49,6 +49,7 @@ interface StrategyModalProps {
   currentLayout: FormationDivisionConfig[];
   currentSlots: PlacedSlotState[];
   templates: FormationTemplateDto[];
+  isDemoMode?: boolean;
   onClose: () => void;
   onApplyLayout: (
     newLayout: FormationDivisionConfig[],
@@ -140,6 +141,7 @@ export default function StrategyModal({
   currentLayout,
   currentSlots,
   templates,
+  isDemoMode = false,
   onClose,
   onApplyLayout,
   onTemplatesChanged,
@@ -350,6 +352,35 @@ export default function StrategyModal({
     }
 
     const { layout } = toNormalizedLayoutAndMap(divisions);
+
+    if (isDemoMode) {
+      const nowIso = new Date().toISOString();
+      if (updateExisting && selectedTemplateId) {
+        onTemplatesChanged(
+          templates.map((t) =>
+            t.id === selectedTemplateId
+              ? { ...t, name, event_type: eventType, layout_config: layout, updated_at: nowIso }
+              : t
+          )
+        );
+        setTemplateMessage(`(Demo) Đã cập nhật mẫu "${name}" trong phiên hiện tại.`);
+      } else {
+        const newTpl: FormationTemplateDto = {
+          id: `demo-tpl-${Date.now()}`,
+          guild_id: guildId,
+          name,
+          event_type: eventType,
+          layout_config: layout,
+          is_default: false,
+          updated_at: nowIso,
+        };
+        onTemplatesChanged([newTpl, ...templates]);
+        setSelectedTemplateId(newTpl.id);
+        setTemplateMessage(`(Demo) Đã lưu mẫu "${name}" trong phiên hiện tại.`);
+      }
+      return;
+    }
+
     setSavingTemplate(true);
     setTemplateMessage(null);
 
@@ -408,6 +439,13 @@ export default function StrategyModal({
 
   async function handleDeleteTemplate(id: string) {
     if (!window.confirm("Xóa mẫu chiến thuật này khỏi danh sách của bang?")) return;
+    if (isDemoMode) {
+      onTemplatesChanged(templates.filter((t) => t.id !== id));
+      if (selectedTemplateId === id) {
+        setSelectedTemplateId("");
+      }
+      return;
+    }
     try {
       const res = await fetch(`/api/templates/${id}`, { method: "DELETE" });
       if (res.ok) {
