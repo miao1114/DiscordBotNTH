@@ -1,0 +1,67 @@
+import {
+  ChatInputCommandInteraction,
+  EmbedBuilder,
+  MessageFlags,
+  SlashCommandBuilder,
+} from "discord.js";
+
+export const helpCommand = new SlashCommandBuilder()
+  .setName("help")
+  .setDescription("Xem hướng dẫn sử dụng toàn bộ các lệnh của Bot");
+
+export async function handleHelpCommand(interaction: ChatInputCommandInteraction) {
+  if (!interaction.deferred && !interaction.replied) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  }
+
+  const embed = new EmbedBuilder()
+    .setColor(0x3b82f6)
+    .setTitle("📖 Hướng dẫn sử dụng BotBangHoi NTH")
+    .setDescription("Tổng hợp toàn bộ các lệnh hiện có của bot, phân theo từng nhóm chức năng:")
+    .addFields(
+      {
+        name: "👤 Hồ sơ & Cá nhân",
+        value: [
+          "• `/hoso` — Đăng ký hoặc đổi Tên In-game, Môn phái.",
+          "• `/pnth` — Xem thẻ nhân vật, Rank hiện tại, Rank cao nhất, thanh tiến độ điểm, thành tích PvP & đồng đội ăn ý.",
+        ].join("\n"),
+        inline: false,
+      },
+      {
+        name: "⚔️ PvP, KPI & Xếp hạng",
+        value: [
+          "• `/nop-kpi` — Nộp điểm Thí Kiếm/Luận Võ kèm ảnh chụp tại kênh KPI (Leader sẽ duyệt).",
+          "• `/toppvp` — Xem bảng xếp hạng điểm PvP toàn bang hoặc Top 1 từng môn phái.",
+          "• `/bang-vang` — Xem tất cả thành viên đang giữ danh hiệu Top bang / Top phái / nhiều trận nhất.",
+        ].join("\n"),
+        inline: false,
+      },
+      {
+        name: "🏯 Báo danh & Scrim",
+        value: [
+          "• `/tao-scrim` — Tạo bảng báo danh kèo Scrim mới.",
+          "• `/tuyen-scrim` — Tạo bảng tuyển thêm slot Scrim theo từng môn phái (tự trừ slot trực tiếp).",
+          "• `/mo-bang-chien` — Mở bảng báo danh Bang Chiến tuần.",
+          "• `/nhac-bao-danh` — Kiểm tra và nhắc những thành viên chưa báo danh.",
+          "• `/chot-bao-danh` — Chốt sổ báo danh sớm bằng tay.",
+        ].join("\n"),
+        inline: false,
+      },
+      {
+        name: "🛠️ Quản trị (Admin / Leader)",
+        value: [
+          "• `/setup-bang` — Cài đặt kênh báo danh, kênh Scrim, kênh Leader, kênh thông báo ảnh đội hình & role bang chúng.",
+          "• `/gui-bang-hoso` — Ghim bảng nút bấm đăng ký/sửa hồ sơ cố định trên kênh.",
+          "• `/chuc-vu` — Gán chức vụ bang (`Bang Chúng`, `Đương Gia`, `Lead Đoàn`) cho thành viên.",
+          "• `/reset-mua` — Reset sang mùa giải mới (xóa KPI PvP cũ & reset điểm Rank Bang Hội, vẫn giữ Rank cao nhất).",
+          "• `/demo-dong-nguoi` — Xem trước giao diện bảng báo danh / tuyển Scrim đông người (không lưu DB).",
+        ].join("\n"),
+        inline: false,
+      }
+    )
+    .setFooter({
+      text: "Chỉ sử dụng lệnh trong các kênh đã được phân quyền • BotBangHoi NTH",
+    });
+
+  await interaction.editReply({ embeds: [embed] });
+}

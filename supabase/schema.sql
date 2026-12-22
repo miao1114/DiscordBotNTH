@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS guilds (
   auto_bc_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   auto_bc_post_cron TEXT NOT NULL DEFAULT '0 20 * * 3', -- 20:00 Thứ 4 hàng tuần
   auto_bc_lock_cron TEXT NOT NULL DEFAULT '0 17 * * 6', -- 17:00 Thứ 7 hàng tuần
+  -- Nhãn mùa giải KPI PvP hiện tại
+  pvp_season_label TEXT NOT NULL DEFAULT 'S1',
+  -- Nhãn mùa giải Rank Bang Hội 10 bậc (chu kỳ 3 tháng)
+  rank_season_label TEXT NOT NULL DEFAULT 'S1',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -42,6 +46,9 @@ CREATE TABLE IF NOT EXISTS member_profiles (
   luu_phong_count INT NOT NULL DEFAULT 0,
   truong_ca_count INT NOT NULL DEFAULT 0,
   has_mic BOOLEAN NOT NULL DEFAULT FALSE,
+  guild_position TEXT NOT NULL DEFAULT 'Bang Chúng' CHECK (
+    guild_position IN ('Bang Chúng', 'Đương Gia', 'Lead Đoàn')
+  ),
   default_note TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -218,7 +225,77 @@ CREATE TABLE IF NOT EXISTS formation_templates (
 
 CREATE INDEX IF NOT EXISTS idx_formation_templates_guild ON formation_templates(guild_id);
 
--- 10. Row Level Security (khóa anon key; backend service_role tự bypass)
+-- 10. Hồ sơ KPI PvP theo mùa (1 dòng/thành viên/guild)
+CREATE TABLE IF NOT EXISTS pvp_kpi_records (
+  guild_id TEXT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
+  discord_id TEXT NOT NULL,
+  season_label TEXT NOT NULL DEFAULT 'S1',
+  score INT CHECK (score >= 0),
+  matches_played INT CHECK (matches_played >= 0),
+  win_rate NUMERIC(5, 2) CHECK (win_rate >= 0 AND win_rate <= 100),
+  evidence_url TEXT,
+  channel_id TEXT,
+  message_id TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED')),
+  pending_score INT CHECK (pending_score >= 0),
+  pending_matches_played INT CHECK (pending_matches_played >= 0),
+  pending_win_rate NUMERIC(5, 2) CHECK (pending_win_rate >= 0 AND pending_win_rate <= 100),
+  pending_evidence_url TEXT,
+  pending_channel_id TEXT,
+  pending_message_id TEXT,
+  approved_by_discord_id TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, discord_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pvp_kpi_leaderboard
+  ON pvp_kpi_records (guild_id, score DESC)
+  WHERE status = 'APPROVED' AND score IS NOT NULL;
+
+-- 11. Hệ thống Rank Bang Hội 10 bậc (mùa 3 tháng)
+CREATE TABLE IF NOT EXISTS member_rank_scores (
+  guild_id TEXT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
+  discord_id TEXT NOT NULL,
+  season_label TEXT NOT NULL DEFAULT 'S1',
+  season_points INT NOT NULL DEFAULT 0 CHECK (season_points >= 0),
+  current_rank_tier INT NOT NULL DEFAULT 1 CHECK (current_rank_tier BETWEEN 1 AND 10),
+  peak_rank_tier INT NOT NULL DEFAULT 1 CHECK (peak_rank_tier BETWEEN 1 AND 10),
+  daily_msg_points INT NOT NULL DEFAULT 0 CHECK (daily_msg_points >= 0),
+  daily_voice_points INT NOT NULL DEFAULT 0 CHECK (daily_voice_points >= 0),
+  last_activity_date DATE,
+  last_msg_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, discord_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_member_rank_leaderboard
+  ON member_rank_scores (guild_id, season_points DESC, updated_at ASC);
+
+CREATE TABLE IF NOT EXISTS member_rank_point_logs (
+  guild_id TEXT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
+  discord_id TEXT NOT NULL,
+  season_label TEXT NOT NULL DEFAULT 'S1',
+  source_type TEXT NOT NULL CHECK (
+    source_type IN (
+      'BANG_CHIEN',
+      'SCRIM',
+      'KPI_WEEKLY',
+      'KPI_TOP1_GUILD',
+      'KPI_TOP2_GUILD',
+      'KPI_TOP3_GUILD',
+      'KPI_TOP1_SECT'
+    )
+  ),
+  source_key TEXT NOT NULL,
+  points INT NOT NULL CHECK (points > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (guild_id, discord_id, season_label, source_type, source_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_member_rank_point_logs_lookup
+  ON member_rank_point_logs (guild_id, discord_id, season_label, source_key);
+
+-- 12. Row Level Security (khóa anon key; backend service_role tự bypass)
 ALTER TABLE guilds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE member_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE events ENABLE ROW LEVEL SECURITY;
@@ -232,3 +309,6 @@ ALTER TABLE formations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE formation_slots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE player_synergy ENABLE ROW LEVEL SECURITY;
 ALTER TABLE formation_templates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pvp_kpi_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_rank_scores ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_rank_point_logs ENABLE ROW LEVEL SECURITY;

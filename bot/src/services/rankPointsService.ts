@@ -1,0 +1,639 @@
+import {
+  RANK_POINT_RULES,
+  RankPointSourceType,
+  calculateBaseRankTier,
+} from "../../../shared/guildRanks";
+import { isCountableFormation } from "../../../shared/rosterPriority";
+import { env } from "../config/env";
+import { SECTS } from "../config/sects";
+import { supabase } from "../config/supabase";
+import { EventType, MemberRankScoreRecord } from "../types/db";
+import { getDateStringInTimeZone, getIsoWeekKeyInTimeZone } from "../utils/datetime";
+import {
+  PvpKpiTitleRecord,
+  PvpMemberProfileLite,
+  buildTopBySect,
+  computePvpTitles,
+} from "../utils/pvpTitles";
+
+const SEASON_CACHE_TTL_MS = 120_000;
+const LEADERBOARD_PAGE_SIZE = 1000;
+
+const seasonCache = new Map<string, { label: string; expiresAt: number }>();
+const userUpdateQueues = new Map<string, Promise<unknown>>();
+const lastMsgMsByKey = new Map<string, number>();
+const msgCapReachedDateByKey = new Map<string, string>();
+const voiceCapReachedDateByKey = new Map<string, string>();
+
+function makeUserKey(guildId: string, discordId: string): string {
+  return `${guildId}:${discordId}`;
+}
+
+function enqueueUserRankUpdate<T>(
+  guildId: string,
+  discordId: string,
+  task: () => Promise<T>
+): Promise<T> {
+  const key = makeUserKey(guildId, discordId);
+  const previous = userUpdateQueues.get(key) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+
+  const tracked = next.finally(() => {
+    if (userUpdateQueues.get(key) === tracked) {
+      userUpdateQueues.delete(key);
+    }
+  });
+  userUpdateQueues.set(key, tracked);
+  return next;
+}
+
+export async function getGuildRankSeasonLabel(guildId: string): Promise<string> {
+  const now = Date.now();
+  const cached = seasonCache.get(guildId);
+  if (cached && cached.expiresAt > now) {
+    return cached.label;
+  }
+
+  const { data, error } = await supabase
+    .from("guilds")
+    .select("rank_season_label")
+    .eq("guild_id", guildId)
+    .maybeSingle();
+
+  if (error) {
+    console.error("[RankPoints] Lỗi đọc rank_season_label:", error.message);
+    return cached?.label ?? "S1";
+  }
+
+  const raw = (data as { rank_season_label?: string | null } | null)?.rank_season_label;
+  const label = raw && raw.trim().length > 0 ? raw.trim() : "S1";
+  seasonCache.set(guildId, { label, expiresAt: now + SEASON_CACHE_TTL_MS });
+  return label;
+}
+
+export function invalidateGuildRankCache(guildId: string, newSeasonLabel?: string): void {
+  const trimmed = newSeasonLabel?.trim();
+  if (trimmed) {
+    seasonCache.set(guildId, { label: trimmed, expiresAt: Date.now() + SEASON_CACHE_TTL_MS });
+  } else {
+    seasonCache.delete(guildId);
+  }
+
+  const prefix = `${guildId}:`;
+  for (const key of msgCapReachedDateByKey.keys()) {
+    if (key.startsWith(prefix)) {
+      msgCapReachedDateByKey.delete(key);
+    }
+  }
+  for (const key of voiceCapReachedDateByKey.keys()) {
+    if (key.startsWith(prefix)) {
+      voiceCapReachedDateByKey.delete(key);
+    }
+  }
+}
+
+function normalizeScoreRowForSeason(
+  existing: MemberRankScoreRecord | null,
+  seasonLabel: string,
+  todayStr: string
+): {
+  seasonPoints: number;
+  currentRankTier: number;
+  peakRankTier: number;
+  dailyMsgPoints: number;
+  dailyVoicePoints: number;
+  lastMsgAt: string | null;
+} {
+  if (!existing) {
+    return {
+      seasonPoints: 0,
+      currentRankTier: 1,
+      peakRankTier: 1,
+      dailyMsgPoints: 0,
+      dailyVoicePoints: 0,
+      lastMsgAt: null,
+    };
+  }
+
+  const sameSeason = existing.season_label === seasonLabel;
+  const sameDay = sameSeason && existing.last_activity_date === todayStr;
+
+  return {
+    seasonPoints: sameSeason ? Math.max(0, existing.season_points) : 0,
+    currentRankTier: sameSeason
+      ? Math.min(10, Math.max(1, existing.current_rank_tier))
+      : 1,
+    peakRankTier: Math.min(10, Math.max(1, existing.peak_rank_tier)),
+    dailyMsgPoints: sameDay ? Math.max(0, existing.daily_msg_points) : 0,
+    dailyVoicePoints: sameDay ? Math.max(0, existing.daily_voice_points) : 0,
+    lastMsgAt: existing.last_msg_at,
+  };
+}
+
+async function addPointsToMemberScore(params: {
+  guildId: string;
+  discordId: string;
+  seasonLabel: string;
+  pointsToAdd: number;
+  now?: Date;
+  kind?: "msg" | "voice" | "bonus";
+}): Promise<number> {
+  if (params.pointsToAdd <= 0) return 0;
+
+  return enqueueUserRankUpdate(params.guildId, params.discordId, async () => {
+    const now = params.now ?? new Date();
+    const nowIso = now.toISOString();
+    const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+    const key = makeUserKey(params.guildId, params.discordId);
+
+    const { data: existingData, error: fetchErr } = await supabase
+      .from("member_rank_scores")
+      .select("*")
+      .eq("guild_id", params.guildId)
+      .eq("discord_id", params.discordId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      throw new Error(`Không thể đọc member_rank_scores: ${fetchErr.message}`);
+    }
+
+    const existing = (existingData ?? null) as MemberRankScoreRecord | null;
+    const state = normalizeScoreRowForSeason(existing, params.seasonLabel, todayStr);
+
+    let applied = Math.floor(params.pointsToAdd);
+    let nextDailyMsg = state.dailyMsgPoints;
+    let nextDailyVoice = state.dailyVoicePoints;
+    let nextLastMsgAt = state.lastMsgAt;
+
+    if (params.kind === "msg") {
+      if (state.lastMsgAt) {
+        const lastMs = Date.parse(state.lastMsgAt);
+        if (!Number.isNaN(lastMs) && now.getTime() - lastMs < RANK_POINT_RULES.MSG_COOLDOWN_MS) {
+          lastMsgMsByKey.set(key, lastMs);
+          return 0;
+        }
+      }
+      const remaining = RANK_POINT_RULES.DAILY_MSG_CAP - state.dailyMsgPoints;
+      if (remaining <= 0) {
+        msgCapReachedDateByKey.set(key, todayStr);
+        return 0;
+      }
+      applied = Math.min(applied, remaining);
+      nextDailyMsg += applied;
+      nextLastMsgAt = nowIso;
+      if (nextDailyMsg >= RANK_POINT_RULES.DAILY_MSG_CAP) {
+        msgCapReachedDateByKey.set(key, todayStr);
+      }
+      lastMsgMsByKey.set(key, now.getTime());
+    } else if (params.kind === "voice") {
+      const remaining = RANK_POINT_RULES.DAILY_VOICE_CAP - state.dailyVoicePoints;
+      if (remaining <= 0) {
+        voiceCapReachedDateByKey.set(key, todayStr);
+        return 0;
+      }
+      applied = Math.min(applied, remaining);
+      nextDailyVoice += applied;
+      if (nextDailyVoice >= RANK_POINT_RULES.DAILY_VOICE_CAP) {
+        voiceCapReachedDateByKey.set(key, todayStr);
+      }
+    }
+
+    const newPoints = state.seasonPoints + applied;
+    const newBaseTier = calculateBaseRankTier(newPoints);
+    // Cho phép thăng hạng ngay tới bậc 7; bậc 8..10 không bị hạ trước đợt xét 00:00
+    const newCurrentTier = Math.max(state.currentRankTier, newBaseTier);
+    const newPeakTier = Math.max(state.peakRankTier, newCurrentTier);
+
+    const { error: upsertErr } = await supabase.from("member_rank_scores").upsert(
+      {
+        guild_id: params.guildId,
+        discord_id: params.discordId,
+        season_label: params.seasonLabel,
+        season_points: newPoints,
+        current_rank_tier: newCurrentTier,
+        peak_rank_tier: newPeakTier,
+        daily_msg_points: nextDailyMsg,
+        daily_voice_points: nextDailyVoice,
+        last_activity_date: todayStr,
+        last_msg_at: nextLastMsgAt,
+        updated_at: nowIso,
+      },
+      { onConflict: "guild_id,discord_id" }
+    );
+
+    if (upsertErr) {
+      throw new Error(`Không thể cập nhật member_rank_scores: ${upsertErr.message}`);
+    }
+
+    return applied;
+  });
+}
+
+export async function awardMessageActivityPoints(
+  guildId: string,
+  discordId: string,
+  now: Date = new Date()
+): Promise<number> {
+  const key = makeUserKey(guildId, discordId);
+  const nowMs = now.getTime();
+  const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+
+  if (msgCapReachedDateByKey.get(key) === todayStr) return 0;
+
+  const lastMs = lastMsgMsByKey.get(key);
+  if (lastMs !== undefined && nowMs - lastMs < RANK_POINT_RULES.MSG_COOLDOWN_MS) {
+    return 0;
+  }
+
+  // Đặt tạm cooldown ngay để tránh nhiều tin liên tiếp gọi Supabase song song
+  lastMsgMsByKey.set(key, nowMs);
+
+  try {
+    const seasonLabel = await getGuildRankSeasonLabel(guildId);
+    return await addPointsToMemberScore({
+      guildId,
+      discordId,
+      seasonLabel,
+      pointsToAdd: RANK_POINT_RULES.MSG_POINTS_PER_VALID,
+      now,
+      kind: "msg",
+    });
+  } catch (err) {
+    console.error("[RankPoints] Lỗi cộng điểm tin nhắn:", err instanceof Error ? err.message : err);
+    return 0;
+  }
+}
+
+export async function awardVoiceActivityPoints(
+  guildId: string,
+  discordId: string,
+  now: Date = new Date()
+): Promise<number> {
+  const key = makeUserKey(guildId, discordId);
+  const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+
+  if (voiceCapReachedDateByKey.get(key) === todayStr) return 0;
+
+  try {
+    const seasonLabel = await getGuildRankSeasonLabel(guildId);
+    return await addPointsToMemberScore({
+      guildId,
+      discordId,
+      seasonLabel,
+      pointsToAdd: RANK_POINT_RULES.VOICE_POINTS_PER_TICK,
+      now,
+      kind: "voice",
+    });
+  } catch (err) {
+    console.error("[RankPoints] Lỗi cộng điểm voice:", err instanceof Error ? err.message : err);
+    return 0;
+  }
+}
+
+async function tryInsertPointLog(params: {
+  guildId: string;
+  discordId: string;
+  seasonLabel: string;
+  sourceType: RankPointSourceType;
+  sourceKey: string;
+  points: number;
+}): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("member_rank_point_logs")
+    .upsert(
+      {
+        guild_id: params.guildId,
+        discord_id: params.discordId,
+        season_label: params.seasonLabel,
+        source_type: params.sourceType,
+        source_key: params.sourceKey,
+        points: params.points,
+      },
+      {
+        onConflict: "guild_id,discord_id,season_label,source_type,source_key",
+        ignoreDuplicates: true,
+      }
+    )
+    .select("discord_id");
+
+  if (error) {
+    throw new Error(`Không thể ghi member_rank_point_logs: ${error.message}`);
+  }
+
+  return Array.isArray(data) && data.length > 0;
+}
+
+/**
+ * Cộng điểm Bang Chiến (+200) / Scrim (+100) cho toàn bộ thành viên bang chính thức (`is_guest = false`, `team_index > 0`)
+ * sau khi đội hình đã chốt và gửi Discord thành công. Chống cộng đúp theo `formation_id`.
+ */
+export async function awardFormationRankPoints(params: {
+  guildId: string;
+  formationId: string;
+  eventType: EventType;
+}): Promise<{ awardedCount: number; pointsPerMember: number }> {
+  const { data: formRow, error: formErr } = await supabase
+    .from("formations")
+    .select("id, event_id, guild_id, is_finalized, announced_message_id, announced_at")
+    .eq("id", params.formationId)
+    .eq("guild_id", params.guildId)
+    .maybeSingle();
+
+  if (formErr || !formRow) {
+    return { awardedCount: 0, pointsPerMember: 0 };
+  }
+
+  const formation = formRow as {
+    id: string;
+    event_id: string;
+    guild_id: string;
+    is_finalized: boolean;
+    announced_message_id: string | null;
+    announced_at: string | null;
+  };
+
+  const { data: eventRow, error: evErr } = await supabase
+    .from("events")
+    .select("id, status, event_type")
+    .eq("id", formation.event_id)
+    .eq("guild_id", params.guildId)
+    .maybeSingle();
+
+  if (evErr || !eventRow) {
+    return { awardedCount: 0, pointsPerMember: 0 };
+  }
+
+  const ev = eventRow as { id: string; status: string; event_type: EventType };
+  if (!isCountableFormation(formation, ev.status)) {
+    return { awardedCount: 0, pointsPerMember: 0 };
+  }
+
+  const effectiveEventType = ev.event_type ?? params.eventType;
+  const sourceType: RankPointSourceType =
+    effectiveEventType === "BANG_CHIEN" ? "BANG_CHIEN" : "SCRIM";
+  const pointsPerMember =
+    effectiveEventType === "BANG_CHIEN"
+      ? RANK_POINT_RULES.BANG_CHIEN_POINTS
+      : RANK_POINT_RULES.SCRIM_POINTS;
+
+  const { data: slotRows, error: slotErr } = await supabase
+    .from("formation_slots")
+    .select("discord_id")
+    .eq("formation_id", formation.id)
+    .gt("team_index", 0)
+    .not("discord_id", "is", null)
+    .eq("is_guest", false);
+
+  if (slotErr) {
+    throw new Error(`Không thể đọc formation_slots để cộng điểm rank: ${slotErr.message}`);
+  }
+
+  const uniqueMemberIds = Array.from(
+    new Set(
+      ((slotRows ?? []) as Array<{ discord_id: string | null }>)
+        .map((r) => r.discord_id)
+        .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    )
+  );
+
+  if (uniqueMemberIds.length === 0) {
+    return { awardedCount: 0, pointsPerMember };
+  }
+
+  const seasonLabel = await getGuildRankSeasonLabel(params.guildId);
+  const logRows = uniqueMemberIds.map((discordId) => ({
+    guild_id: params.guildId,
+    discord_id: discordId,
+    season_label: seasonLabel,
+    source_type: sourceType,
+    source_key: formation.id,
+    points: pointsPerMember,
+  }));
+
+  const { data: insertedLogs, error: logErr } = await supabase
+    .from("member_rank_point_logs")
+    .upsert(logRows, {
+      onConflict: "guild_id,discord_id,season_label,source_type,source_key",
+      ignoreDuplicates: true,
+    })
+    .select("discord_id");
+
+  if (logErr) {
+    throw new Error(`Không thể ghi log cộng điểm trận đấu: ${logErr.message}`);
+  }
+
+  const newlyAwardedIds = ((insertedLogs ?? []) as Array<{ discord_id: string }>).map(
+    (r) => r.discord_id
+  );
+  if (newlyAwardedIds.length === 0) {
+    return { awardedCount: 0, pointsPerMember };
+  }
+
+  const now = new Date();
+  let awardedCount = 0;
+  for (const discordId of newlyAwardedIds) {
+    const added = await addPointsToMemberScore({
+      guildId: params.guildId,
+      discordId,
+      seasonLabel,
+      pointsToAdd: pointsPerMember,
+      now,
+      kind: "bonus",
+    });
+    if (added > 0) awardedCount += 1;
+  }
+
+  return { awardedCount, pointsPerMember };
+}
+
+/**
+ * Cộng điểm khi Leader bấm `[✅ Duyệt]` KPI Thí Kiếm tuần:
+ * - KPI tuần: +100 pts (chống cộng đúp theo tuần ISO)
+ * - Thưởng Top Bang tuần: Top 1 = +150, Top 2 = +120, Top 3 = +90 (nếu nâng hạng trong cùng tuần thì cộng phần chênh)
+ * - Thưởng Top 1 Môn Phái tuần: +80 pts
+ */
+export async function awardKpiApprovalRankPoints(
+  guildId: string,
+  targetDiscordId: string,
+  now: Date = new Date()
+): Promise<{ totalAwarded: number; breakdown: string[] }> {
+  const seasonLabel = await getGuildRankSeasonLabel(guildId);
+  const weekKey = getIsoWeekKeyInTimeZone(now, env.TIMEZONE);
+  const breakdown: string[] = [];
+  let totalAwarded = 0;
+
+  // 1. +100 điểm duyệt KPI tuần
+  const insertedWeekly = await tryInsertPointLog({
+    guildId,
+    discordId: targetDiscordId,
+    seasonLabel,
+    sourceType: "KPI_WEEKLY",
+    sourceKey: weekKey,
+    points: RANK_POINT_RULES.KPI_WEEKLY_POINTS,
+  });
+
+  if (insertedWeekly) {
+    const added = await addPointsToMemberScore({
+      guildId,
+      discordId: targetDiscordId,
+      seasonLabel,
+      pointsToAdd: RANK_POINT_RULES.KPI_WEEKLY_POINTS,
+      now,
+      kind: "bonus",
+    });
+    if (added > 0) {
+      totalAwarded += added;
+      breakdown.push(`KPI tuần +${added}`);
+    }
+  }
+
+  // 2. Tính xếp hạng Top Bang & Top 1 Môn Phái hiện tại
+  const [kpisRes, profilesRes] = await Promise.all([
+    supabase
+      .from("pvp_kpi_records")
+      .select("discord_id, score, matches_played, win_rate, status, updated_at")
+      .eq("guild_id", guildId)
+      .eq("status", "APPROVED")
+      .not("score", "is", null),
+    supabase
+      .from("member_profiles")
+      .select("discord_id, ingame_name, sect_code, guild_position")
+      .eq("guild_id", guildId),
+  ]);
+
+  if (kpisRes.error || profilesRes.error) {
+    return { totalAwarded, breakdown };
+  }
+
+  const approvedKpis = (kpisRes.data ?? []) as PvpKpiTitleRecord[];
+  const profiles = (profilesRes.data ?? []) as PvpMemberProfileLite[];
+  const titlesMap = computePvpTitles(approvedKpis, profiles);
+  const topBySect = buildTopBySect(approvedKpis, profiles);
+  const targetTitleInfo = titlesMap.get(targetDiscordId);
+
+  // 3. Thưởng Top 1/2/3 Bang tuần (cộng phần chênh nếu thăng từ Top 3 -> Top 1 trong cùng tuần)
+  if (
+    targetTitleInfo &&
+    targetTitleInfo.guildRank !== null &&
+    targetTitleInfo.guildRank >= 1 &&
+    targetTitleInfo.guildRank <= 3
+  ) {
+    const guildRank = targetTitleInfo.guildRank;
+    const targetBonus =
+      guildRank === 1
+        ? RANK_POINT_RULES.KPI_TOP1_GUILD_POINTS
+        : guildRank === 2
+          ? RANK_POINT_RULES.KPI_TOP2_GUILD_POINTS
+          : RANK_POINT_RULES.KPI_TOP3_GUILD_POINTS;
+    const sourceType: RankPointSourceType =
+      guildRank === 1
+        ? "KPI_TOP1_GUILD"
+        : guildRank === 2
+          ? "KPI_TOP2_GUILD"
+          : "KPI_TOP3_GUILD";
+
+    const { data: existingTopLogs, error: topLogErr } = await supabase
+      .from("member_rank_point_logs")
+      .select("points")
+      .eq("guild_id", guildId)
+      .eq("discord_id", targetDiscordId)
+      .eq("season_label", seasonLabel)
+      .eq("source_key", weekKey)
+      .in("source_type", ["KPI_TOP1_GUILD", "KPI_TOP2_GUILD", "KPI_TOP3_GUILD"]);
+
+    if (!topLogErr) {
+      const alreadyAwarded = ((existingTopLogs ?? []) as Array<{ points: number }>).reduce(
+        (sum, r) => sum + (Number.isFinite(r.points) ? r.points : 0),
+        0
+      );
+      const delta = targetBonus - alreadyAwarded;
+      if (delta > 0) {
+        const insertedTop = await tryInsertPointLog({
+          guildId,
+          discordId: targetDiscordId,
+          seasonLabel,
+          sourceType,
+          sourceKey: weekKey,
+          points: delta,
+        });
+        if (insertedTop) {
+          const added = await addPointsToMemberScore({
+            guildId,
+            discordId: targetDiscordId,
+            seasonLabel,
+            pointsToAdd: delta,
+            now,
+            kind: "bonus",
+          });
+          if (added > 0) {
+            totalAwarded += added;
+            breakdown.push(`Top ${guildRank} Bang +${added}`);
+          }
+        }
+      }
+    }
+  }
+
+  // 4. Thưởng Top 1 Môn Phái tuần (+80 pts)
+  const targetProfile = profiles.find((p) => p.discord_id === targetDiscordId);
+  if (targetProfile) {
+    const sectTop = topBySect[targetProfile.sect_code];
+    if (sectTop && sectTop.discordId === targetDiscordId) {
+      const insertedSect = await tryInsertPointLog({
+        guildId,
+        discordId: targetDiscordId,
+        seasonLabel,
+        sourceType: "KPI_TOP1_SECT",
+        sourceKey: weekKey,
+        points: RANK_POINT_RULES.KPI_TOP1_SECT_POINTS,
+      });
+      if (insertedSect) {
+        const added = await addPointsToMemberScore({
+          guildId,
+          discordId: targetDiscordId,
+          seasonLabel,
+          pointsToAdd: RANK_POINT_RULES.KPI_TOP1_SECT_POINTS,
+          now,
+          kind: "bonus",
+        });
+        if (added > 0) {
+          totalAwarded += added;
+          breakdown.push(`Top 1 ${SECTS[targetProfile.sect_code].name} +${added}`);
+        }
+      }
+    }
+  }
+
+  return { totalAwarded, breakdown };
+}
+
+/**
+ * Tải toàn bộ bảng xếp hạng `member_rank_scores` của 1 guild (có phân trang).
+ */
+export async function loadGuildRankLeaderboard(
+  guildId: string
+): Promise<MemberRankScoreRecord[]> {
+  const rows: MemberRankScoreRecord[] = [];
+  let offset = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from("member_rank_scores")
+      .select("*")
+      .eq("guild_id", guildId)
+      .order("season_points", { ascending: false })
+      .order("updated_at", { ascending: true })
+      .range(offset, offset + LEADERBOARD_PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(`Không thể tải bảng xếp hạng rank: ${error.message}`);
+    }
+
+    const batch = (data ?? []) as MemberRankScoreRecord[];
+    rows.push(...batch);
+    if (batch.length < LEADERBOARD_PAGE_SIZE) break;
+    offset += LEADERBOARD_PAGE_SIZE;
+  }
+
+  return rows;
+}

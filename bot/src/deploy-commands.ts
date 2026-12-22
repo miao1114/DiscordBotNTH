@@ -1,17 +1,31 @@
 import { REST, Routes } from "discord.js";
 import { env } from "./config/env";
+import { bangVangCommand } from "./commands/bang-vang";
 import { chotBaoDanhCommand } from "./commands/chot-bao-danh";
+import { chucVuCommand } from "./commands/chuc-vu";
 import { demoDongNguoiCommand } from "./commands/demo-dong-nguoi";
 import { guiBangHosoCommand } from "./commands/gui-bang-hoso";
+import { helpCommand } from "./commands/help";
 import { hosoCommand } from "./commands/hoso";
 import { moBangChienCommand } from "./commands/mo-bang-chien";
 import { nhacBaoDanhCommand } from "./commands/nhac-bao-danh";
+import { nopKpiCommand } from "./commands/nop-kpi";
+import { pnthCommand } from "./commands/pnth";
+import { resetMuaCommand } from "./commands/reset-mua";
 import { setupBangCommand } from "./commands/setup-bang";
+import { toppvpCommand } from "./commands/toppvp";
 import { tuyenScrimCommand } from "./commands/tuyen-scrim";
 import { taoScrimCommand } from "./commands/tao-scrim";
 
 const commands = [
+  helpCommand.toJSON(),
   hosoCommand.toJSON(),
+  pnthCommand.toJSON(),
+  chucVuCommand.toJSON(),
+  nopKpiCommand.toJSON(),
+  resetMuaCommand.toJSON(),
+  toppvpCommand.toJSON(),
+  bangVangCommand.toJSON(),
   setupBangCommand.toJSON(),
   guiBangHosoCommand.toJSON(),
   taoScrimCommand.toJSON(),

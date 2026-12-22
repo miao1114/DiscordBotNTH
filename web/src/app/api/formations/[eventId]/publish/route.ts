@@ -3,6 +3,7 @@ import { buildFormationAnnouncePayload } from "@shared/formationMention";
 import { getDiscordBotToken, verifyLeaderAccessForGuild } from "@/lib/discordAuth";
 import { saveFormationDraft } from "@/lib/formationPersist";
 import { getSessionFromCookies } from "@/lib/session";
+import { awardFormationRankPointsOnWeb } from "@/lib/rankPointsServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { recomputeGuildPlayerSynergy } from "@/lib/synergyServer";
 
@@ -30,7 +31,7 @@ export async function POST(
   const supabase = getSupabaseAdmin();
   const { data: event } = await supabase
     .from("events")
-    .select("id, guild_id, title, start_time, status")
+    .select("id, guild_id, event_type, title, start_time, status")
     .eq("id", eventId)
     .maybeSingle();
 
@@ -249,6 +250,19 @@ export async function POST(
     warning = warning
       ? `${warning} | Tính lại player_synergy gặp cảnh báo.`
       : "Đã gửi ảnh Discord thành công nhưng tính lại player_synergy gặp cảnh báo.";
+  }
+
+  try {
+    await awardFormationRankPointsOnWeb({
+      guildId: access.guild.guild_id,
+      formationId: saveRes.formationId,
+      eventType: event.event_type as "BANG_CHIEN" | "SCRIM",
+    });
+  } catch (err) {
+    console.error("[Publish] Cảnh báo cộng điểm Rank Bang Hội:", err);
+    warning = warning
+      ? `${warning} | Cộng điểm Rank Bang Hội gặp cảnh báo.`
+      : "Đã gửi ảnh Discord thành công nhưng cộng điểm Rank Bang Hội gặp cảnh báo.";
   }
 
   const messageUrl = `https://discord.com/channels/${access.guild.guild_id}/${

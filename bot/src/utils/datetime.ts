@@ -203,3 +203,36 @@ export function resolveDefaultScrimLockTime(
       "⚠️ Kèo diễn ra quá sát giờ hiện tại nên chốt sổ được đặt trùng giờ đánh.",
   };
 }
+
+/**
+ * Trả về ngày lịch `YYYY-MM-DD` theo múi giờ chỉ định (mặc định `Asia/Ho_Chi_Minh`).
+ */
+export function getDateStringInTimeZone(
+  date: Date = new Date(),
+  timeZone: string = "Asia/Ho_Chi_Minh"
+): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+/**
+ * Trả về khóa tuần ISO 8601 dạng `YYYY-Www` theo múi giờ chỉ định (dùng chống cộng đúp thưởng KPI tuần).
+ */
+export function getIsoWeekKeyInTimeZone(
+  date: Date = new Date(),
+  timeZone: string = "Asia/Ho_Chi_Minh"
+): string {
+  const dateStr = getDateStringInTimeZone(date, timeZone);
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const utcDate = new Date(Date.UTC(y, m - 1, d));
+  const dayNum = utcDate.getUTCDay() || 7;
+  utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNum);
+  const isoYear = utcDate.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1));
+  const isoWeek = Math.ceil(((utcDate.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+  return `${isoYear}-W${String(isoWeek).padStart(2, "0")}`;
+}

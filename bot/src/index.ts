@@ -1,14 +1,23 @@
 import http from "http";
 import { Client, Events, GatewayIntentBits, MessageFlags } from "discord.js";
 import { env } from "./config/env";
+import { preloadRankApplicationEmojis } from "./config/guildRanks";
 import { isGuildWhitelisted, preloadWhitelistCache } from "./utils/whitelist";
 import { handleEventAutocomplete } from "./utils/autocomplete";
 import {
+  handleGuildPositionSelect,
   handleHosoCommand,
   handleProfileModalSubmit,
   handleProfilePinButton,
   handleSectSelect,
 } from "./commands/hoso";
+import { handlePnthCommand, handlePnthEditButton } from "./commands/pnth";
+import { handleChucVuCommand } from "./commands/chuc-vu";
+import { handleKpiReviewButton, handleNopKpiCommand } from "./commands/nop-kpi";
+import { handleHelpCommand } from "./commands/help";
+import { handleResetMuaButton, handleResetMuaCommand } from "./commands/reset-mua";
+import { handleToppvpCommand } from "./commands/toppvp";
+import { handleBangVangCommand } from "./commands/bang-vang";
 import { handleSetupBangCommand } from "./commands/setup-bang";
 import { handleGuiBangHosoCommand } from "./commands/gui-bang-hoso";
 import { handleTaoScrimCommand } from "./commands/tao-scrim";
@@ -29,23 +38,51 @@ import {
   handleGuestNameModalSubmit,
   handleGuestReleaseButton,
 } from "./handlers/guestInteractions";
+import { registerDailyRankJob } from "./jobs/dailyRankUpdate";
 import { registerWeeklyJobs } from "./jobs/weeklyBangChien";
+import {
+  handleRankMessageCreate,
+  handleRankVoiceStateUpdate,
+  startVoiceActivityTracker,
+} from "./services/rankActivityTracker";
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.GuildVoiceStates,
+  ],
 });
 
 client.once(Events.ClientReady, (readyClient) => {
   console.log(`✅ Bot đã online: ${readyClient.user.tag}`);
   void preloadWhitelistCache();
+  void preloadRankApplicationEmojis(readyClient);
   registerWeeklyJobs(readyClient);
+  registerDailyRankJob();
+  startVoiceActivityTracker(readyClient);
 });
+
+client.on(Events.MessageCreate, (message) => {
+  void handleRankMessageCreate(message);
+});
+
+client.on(Events.VoiceStateUpdate, (oldState, newState) => {
+  void handleRankVoiceStateUpdate(oldState, newState);
+});
+
+const PUBLIC_SLASH_COMMANDS = new Set(["pnth", "toppvp", "bang-vang"]);
 
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
-    // Defer Ephemeral sớm cho tất cả Slash Commands để không bao giờ bị timeout 3s
+    // Defer sớm cho tất cả Slash Commands để không bao giờ bị timeout 3s
     if (interaction.isChatInputCommand()) {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      if (PUBLIC_SLASH_COMMANDS.has(interaction.commandName)) {
+        await interaction.deferReply();
+      } else {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      }
     }
 
     // Kiểm tra Whitelist cho mọi tương tác trong server
@@ -78,8 +115,22 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
     if (interaction.isChatInputCommand()) {
       switch (interaction.commandName) {
+        case "help":
+          return await handleHelpCommand(interaction);
         case "hoso":
           return await handleHosoCommand(interaction);
+        case "pnth":
+          return await handlePnthCommand(interaction);
+        case "chuc-vu":
+          return await handleChucVuCommand(interaction);
+        case "nop-kpi":
+          return await handleNopKpiCommand(interaction);
+        case "reset-mua":
+          return await handleResetMuaCommand(interaction);
+        case "toppvp":
+          return await handleToppvpCommand(interaction);
+        case "bang-vang":
+          return await handleBangVangCommand(interaction);
         case "setup-bang":
           return await handleSetupBangCommand(interaction);
         case "gui-bang-hoso":
@@ -101,6 +152,15 @@ client.on(Events.InteractionCreate, async (interaction) => {
       const id = interaction.customId;
       if (id === "profile_open_btn") {
         return await handleProfilePinButton(interaction);
+      }
+      if (id.startsWith("pnth_edit:")) {
+        return await handlePnthEditButton(interaction);
+      }
+      if (id.startsWith("kpi_approve:") || id.startsWith("kpi_reject:")) {
+        return await handleKpiReviewButton(interaction);
+      }
+      if (id.startsWith("reset_mua_confirm:") || id.startsWith("reset_mua_cancel:")) {
+        return await handleResetMuaButton(interaction);
       }
       if (id.startsWith("ev_join:")) {
         return await handleEventJoinButton(interaction);
@@ -129,6 +189,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
       const id = interaction.customId;
       if (id === "profile_select_sect" || id.startsWith("profile_select_sect:")) {
         return await handleSectSelect(interaction);
+      }
+      if (id.startsWith("profile_select_pos:")) {
+        return await handleGuildPositionSelect(interaction);
       }
       if (id.startsWith("ev_sect_pick:")) {
         return await handleEventSectPickSelect(interaction);

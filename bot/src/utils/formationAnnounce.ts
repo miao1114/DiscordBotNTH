@@ -2,6 +2,7 @@ import { AttachmentBuilder, Client } from "discord.js";
 import { buildFormationAnnouncePayload } from "../../../shared/formationMention";
 import { supabase } from "../config/supabase";
 import { getEventById, getGuildConfig } from "../services/eventService";
+import { awardFormationRankPoints } from "../services/rankPointsService";
 import { recomputeGuildPlayerSynergy } from "../services/synergyService";
 
 export interface AnnounceFormationParams {
@@ -148,6 +149,7 @@ export async function announceFormationByEventId(
 
   const nowIso = new Date().toISOString();
   let warning = sendResult.warning;
+  let formationId: string | null = null;
 
   const { data: existingFormation, error: fetchErr } = await supabase
     .from("formations")
@@ -166,6 +168,7 @@ export async function announceFormationByEventId(
 
   if (existingFormation) {
     const existing = existingFormation as { id: string; finalized_at: string | null };
+    formationId = existing.id;
     const { error: updateFormErr } = await supabase
       .from("formations")
       .update({
@@ -189,17 +192,21 @@ export async function announceFormationByEventId(
       );
     }
   } else {
-    const { error: insertFormErr } = await supabase.from("formations").insert({
-      event_id: event.id,
-      guild_id: event.guild_id,
-      is_finalized: true,
-      finalized_at: nowIso,
-      announced_channel_id: sendResult.channelId,
-      announced_message_id: sendResult.messageId,
-      announced_at: nowIso,
-      updated_by_discord_id: params.updatedByDiscordId ?? null,
-      updated_at: nowIso,
-    });
+    const { data: insertedForm, error: insertFormErr } = await supabase
+      .from("formations")
+      .insert({
+        event_id: event.id,
+        guild_id: event.guild_id,
+        is_finalized: true,
+        finalized_at: nowIso,
+        announced_channel_id: sendResult.channelId,
+        announced_message_id: sendResult.messageId,
+        announced_at: nowIso,
+        updated_by_discord_id: params.updatedByDiscordId ?? null,
+        updated_at: nowIso,
+      })
+      .select("id")
+      .single();
 
     if (insertFormErr) {
       console.error("[FormationAnnounce] Lỗi tạo mới formations:", insertFormErr.message);
@@ -207,6 +214,8 @@ export async function announceFormationByEventId(
         warning,
         "Đã gửi ảnh Discord thành công nhưng lỗi lưu bản ghi `formations`."
       );
+    } else if (insertedForm) {
+      formationId = (insertedForm as { id: string }).id;
     }
   }
 
@@ -236,6 +245,23 @@ export async function announceFormationByEventId(
       warning,
       "Đã gửi ảnh Discord thành công nhưng tính lại `player_synergy` gặp cảnh báo."
     );
+  }
+
+  if (formationId) {
+    try {
+      await awardFormationRankPoints({
+        guildId: event.guild_id,
+        formationId,
+        eventType: event.event_type,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      console.error("[FormationAnnounce] Cảnh báo cộng điểm Rank Bang Hội:", msg);
+      warning = appendWarning(
+        warning,
+        "Đã gửi ảnh Discord thành công nhưng cộng điểm Rank Bang Hội gặp cảnh báo."
+      );
+    }
   }
 
   return {
