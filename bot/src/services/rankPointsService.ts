@@ -16,8 +16,9 @@ import { getDateStringInTimeZone, getIsoWeekKeyInTimeZone } from "../utils/datet
 import {
   PvpKpiTitleRecord,
   PvpMemberProfileLite,
+  RankedPvpEntry,
+  buildRankedEntries,
   buildTopBySect,
-  computePvpTitles,
 } from "../utils/pvpTitles";
 
 const SEASON_CACHE_TTL_MS = 120_000;
@@ -630,9 +631,9 @@ export async function applyAbsentPenaltyPoints(params: {
 
 /**
  * Cộng điểm khi Leader bấm `[✅ Duyệt]` KPI Thí Kiếm tuần:
- * - KPI tuần: +100 pts (chống cộng đúp theo tuần ISO)
- * - Thưởng Top Bang tuần: Top 1 = +150, Top 2 = +120, Top 3 = +90 (nếu nâng hạng trong cùng tuần thì cộng phần chênh)
- * - Thưởng Top 1 Môn Phái tuần: +80 pts
+ * - CHỈ cộng KPI tuần: +100 pts (chống cộng đúp theo tuần ISO).
+ * - Thưởng Top 1/2/3 Bang và Top 1 của 8 Môn Phái được chốt tự động lúc 23:59 Chủ Nhật
+ *   và vinh danh lúc 00:00 Thứ 2 qua `awardWeeklyKpiTopRewards`.
  */
 export async function awardKpiApprovalRankPoints(
   guildId: string,
@@ -644,7 +645,7 @@ export async function awardKpiApprovalRankPoints(
   const breakdown: string[] = [];
   let totalAwarded = 0;
 
-  // 1. +100 điểm duyệt KPI tuần
+  // +100 điểm duyệt KPI tuần
   const insertedWeekly = await tryInsertPointLog({
     guildId,
     discordId: targetDiscordId,
@@ -669,8 +670,40 @@ export async function awardKpiApprovalRankPoints(
     }
   }
 
-  // 2. Tính xếp hạng Top Bang & Top 1 Môn Phái hiện tại
-  const [kpisRes, profilesRes] = await Promise.all([
+  return { totalAwarded, breakdown };
+}
+
+export interface WeeklyKpiTopSettlement {
+  hasData: boolean;
+  guildId: string;
+  weekKey: string;
+  pvpSeasonLabel: string;
+  rankSeasonLabel: string;
+  targetChannelId: string | null;
+  top3Guild: RankedPvpEntry[];
+  topBySect: Record<string, RankedPvpEntry | null>;
+  awardedCount: number;
+  totalPointsAwarded: number;
+}
+
+/**
+ * Chốt thưởng cuối tuần (23:59 Chủ Nhật, giờ VN):
+ * - Top 1 / 2 / 3 toàn bang: +150 / +120 / +90 pts
+ * - Top 1 từng môn phái (8 phái): +80 pts
+ * Idempotent theo `(guild_id, discord_id, season_label, source_type, source_key = weekKey)`.
+ * Người vừa Top Bang vừa Top Phái vẫn nhận đủ cả 2 khoản thưởng.
+ */
+export async function awardWeeklyKpiTopRewards(
+  guildId: string,
+  weekKey: string,
+  now: Date = new Date()
+): Promise<WeeklyKpiTopSettlement> {
+  const [guildRes, kpisRes, profilesRes] = await Promise.all([
+    supabase
+      .from("guilds")
+      .select("pvp_season_label, rank_season_label, announce_channel_id, signup_channel_id")
+      .eq("guild_id", guildId)
+      .maybeSingle(),
     supabase
       .from("pvp_kpi_records")
       .select("discord_id, score, matches_played, win_rate, status, updated_at")
@@ -683,25 +716,58 @@ export async function awardKpiApprovalRankPoints(
       .eq("guild_id", guildId),
   ]);
 
-  if (kpisRes.error || profilesRes.error) {
-    return { totalAwarded, breakdown };
+  if (guildRes.error) {
+    throw new Error(`Không thể đọc cấu hình guild ${guildId}: ${guildRes.error.message}`);
   }
+  if (kpisRes.error) {
+    throw new Error(`Không thể đọc pvp_kpi_records guild ${guildId}: ${kpisRes.error.message}`);
+  }
+  if (profilesRes.error) {
+    throw new Error(`Không thể đọc member_profiles guild ${guildId}: ${profilesRes.error.message}`);
+  }
+
+  const guildData = guildRes.data as {
+    pvp_season_label?: string | null;
+    rank_season_label?: string | null;
+    announce_channel_id?: string | null;
+    signup_channel_id?: string | null;
+  } | null;
+
+  const pvpSeasonLabel = guildData?.pvp_season_label?.trim() || "S1";
+  const rankSeasonLabel = guildData?.rank_season_label?.trim() || "S1";
+  const targetChannelId =
+    guildData?.announce_channel_id ?? guildData?.signup_channel_id ?? null;
 
   const approvedKpis = (kpisRes.data ?? []) as PvpKpiTitleRecord[];
   const profiles = (profilesRes.data ?? []) as PvpMemberProfileLite[];
-  const titlesMap = computePvpTitles(approvedKpis, profiles);
-  const topBySect = buildTopBySect(approvedKpis, profiles);
-  const targetTitleInfo = titlesMap.get(targetDiscordId);
 
-  // 3. Thưởng Top 1/2/3 Bang tuần (cộng phần chênh nếu thăng từ Top 3 -> Top 1 trong cùng tuần)
-  if (
-    targetTitleInfo &&
-    targetTitleInfo.guildRank !== null &&
-    targetTitleInfo.guildRank >= 1 &&
-    targetTitleInfo.guildRank <= 3
-  ) {
-    const guildRank = targetTitleInfo.guildRank;
-    const targetBonus =
+  const ranked = buildRankedEntries(approvedKpis, profiles);
+  const top3Guild = ranked.slice(0, 3);
+  const topBySect = buildTopBySect(approvedKpis, profiles);
+
+  if (ranked.length === 0) {
+    return {
+      hasData: false,
+      guildId,
+      weekKey,
+      pvpSeasonLabel,
+      rankSeasonLabel,
+      targetChannelId,
+      top3Guild: [],
+      topBySect,
+      awardedCount: 0,
+      totalPointsAwarded: 0,
+    };
+  }
+
+  const awardedUsers = new Set<string>();
+  let totalPointsAwarded = 0;
+
+  // 1. Thưởng Top 1/2/3 Bang (+150 / +120 / +90)
+  for (let i = 0; i < top3Guild.length; i += 1) {
+    const entry = top3Guild[i];
+    const guildRank = i + 1;
+    const points =
       guildRank === 1
         ? RANK_POINT_RULES.KPI_TOP1_GUILD_POINTS
         : guildRank === 2
@@ -714,79 +780,71 @@ export async function awardKpiApprovalRankPoints(
           ? "KPI_TOP2_GUILD"
           : "KPI_TOP3_GUILD";
 
-    const { data: existingTopLogs, error: topLogErr } = await supabase
-      .from("member_rank_point_logs")
-      .select("points")
-      .eq("guild_id", guildId)
-      .eq("discord_id", targetDiscordId)
-      .eq("season_label", seasonLabel)
-      .eq("source_key", weekKey)
-      .in("source_type", ["KPI_TOP1_GUILD", "KPI_TOP2_GUILD", "KPI_TOP3_GUILD"]);
-
-    if (!topLogErr) {
-      const alreadyAwarded = ((existingTopLogs ?? []) as Array<{ points: number }>).reduce(
-        (sum, r) => sum + (Number.isFinite(r.points) ? r.points : 0),
-        0
-      );
-      const delta = targetBonus - alreadyAwarded;
-      if (delta > 0) {
-        const insertedTop = await tryInsertPointLog({
-          guildId,
-          discordId: targetDiscordId,
-          seasonLabel,
-          sourceType,
-          sourceKey: weekKey,
-          points: delta,
-        });
-        if (insertedTop) {
-          const added = await addPointsToMemberScore({
-            guildId,
-            discordId: targetDiscordId,
-            seasonLabel,
-            pointsToAdd: delta,
-            now,
-            kind: "bonus",
-          });
-          if (added > 0) {
-            totalAwarded += added;
-            breakdown.push(`Top ${guildRank} Bang +${added}`);
-          }
-        }
-      }
-    }
-  }
-
-  // 4. Thưởng Top 1 Môn Phái tuần (+80 pts)
-  const targetProfile = profiles.find((p) => p.discord_id === targetDiscordId);
-  if (targetProfile) {
-    const sectTop = topBySect[targetProfile.sect_code];
-    if (sectTop && sectTop.discordId === targetDiscordId) {
-      const insertedSect = await tryInsertPointLog({
+    const inserted = await tryInsertPointLog({
+      guildId,
+      discordId: entry.discordId,
+      seasonLabel: rankSeasonLabel,
+      sourceType,
+      sourceKey: weekKey,
+      points,
+    });
+    if (inserted) {
+      const added = await addPointsToMemberScore({
         guildId,
-        discordId: targetDiscordId,
-        seasonLabel,
-        sourceType: "KPI_TOP1_SECT",
-        sourceKey: weekKey,
-        points: RANK_POINT_RULES.KPI_TOP1_SECT_POINTS,
+        discordId: entry.discordId,
+        seasonLabel: rankSeasonLabel,
+        pointsToAdd: points,
+        now,
+        kind: "bonus",
       });
-      if (insertedSect) {
-        const added = await addPointsToMemberScore({
-          guildId,
-          discordId: targetDiscordId,
-          seasonLabel,
-          pointsToAdd: RANK_POINT_RULES.KPI_TOP1_SECT_POINTS,
-          now,
-          kind: "bonus",
-        });
-        if (added > 0) {
-          totalAwarded += added;
-          breakdown.push(`Top 1 ${SECTS[targetProfile.sect_code].name} +${added}`);
-        }
+      if (added > 0) {
+        awardedUsers.add(entry.discordId);
+        totalPointsAwarded += added;
       }
     }
   }
 
-  return { totalAwarded, breakdown };
+  // 2. Thưởng Top 1 từng môn phái (8 phái, +80 pts)
+  for (const sectCode of Object.keys(SECTS) as Array<keyof typeof SECTS>) {
+    const sectTop = topBySect[sectCode];
+    if (!sectTop) continue;
+
+    const inserted = await tryInsertPointLog({
+      guildId,
+      discordId: sectTop.discordId,
+      seasonLabel: rankSeasonLabel,
+      sourceType: "KPI_TOP1_SECT",
+      sourceKey: weekKey,
+      points: RANK_POINT_RULES.KPI_TOP1_SECT_POINTS,
+    });
+    if (inserted) {
+      const added = await addPointsToMemberScore({
+        guildId,
+        discordId: sectTop.discordId,
+        seasonLabel: rankSeasonLabel,
+        pointsToAdd: RANK_POINT_RULES.KPI_TOP1_SECT_POINTS,
+        now,
+        kind: "bonus",
+      });
+      if (added > 0) {
+        awardedUsers.add(sectTop.discordId);
+        totalPointsAwarded += added;
+      }
+    }
+  }
+
+  return {
+    hasData: true,
+    guildId,
+    weekKey,
+    pvpSeasonLabel,
+    rankSeasonLabel,
+    targetChannelId,
+    top3Guild,
+    topBySect,
+    awardedCount: awardedUsers.size,
+    totalPointsAwarded,
+  };
 }
 
 /**

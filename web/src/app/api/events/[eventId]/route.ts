@@ -286,3 +286,176 @@ export async function GET(
     historySlots,
   });
 }
+
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ eventId: string }> }
+) {
+  const session = await getSessionFromCookies();
+  if (!session) {
+    return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
+  }
+
+  const { eventId } = await context.params;
+  if (!eventId) {
+    return NextResponse.json({ error: "Thiếu eventId." }, { status: 400 });
+  }
+
+  let body: { action?: string };
+  try {
+    body = (await req.json()) as { action?: string };
+  } catch {
+    return NextResponse.json({ error: "Dữ liệu không hợp lệ." }, { status: 400 });
+  }
+
+  const action = body.action;
+  if (action !== "archive" && action !== "unarchive") {
+    return NextResponse.json(
+      { error: "Hành động phải là 'archive' hoặc 'unarchive'." },
+      { status: 400 }
+    );
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data: event, error: evErr } = await supabase
+    .from("events")
+    .select("id, guild_id, status")
+    .eq("id", eventId)
+    .maybeSingle();
+
+  if (evErr || !event) {
+    return NextResponse.json({ error: "Không tìm thấy sự kiện." }, { status: 404 });
+  }
+
+  const access = await verifyLeaderAccessForGuild(
+    event.guild_id as string,
+    session.discordId
+  );
+  if (!access.ok) {
+    return NextResponse.json(
+      { error: access.message, code: access.code },
+      { status: access.status }
+    );
+  }
+
+  const currentStatus = event.status as EventStatus;
+  let nextStatus: EventStatus;
+
+  if (action === "archive") {
+    if (currentStatus !== "PUBLISHED" && currentStatus !== "LOCKED") {
+      return NextResponse.json(
+        { error: "Chỉ có thể lưu trữ trận Đã chốt sổ hoặc Đã công bố." },
+        { status: 400 }
+      );
+    }
+    nextStatus = "ARCHIVED";
+  } else {
+    if (currentStatus !== "ARCHIVED") {
+      return NextResponse.json(
+        { error: "Sự kiện này hiện không ở trạng thái Lưu trữ." },
+        { status: 400 }
+      );
+    }
+    const { data: formRow } = await supabase
+      .from("formations")
+      .select("is_finalized, announced_message_id")
+      .eq("event_id", eventId)
+      .maybeSingle();
+
+    const isAnnounced = Boolean(
+      formRow?.is_finalized && formRow?.announced_message_id
+    );
+    nextStatus = isAnnounced ? "PUBLISHED" : "LOCKED";
+  }
+
+  const { error: updateErr } = await supabase
+    .from("events")
+    .update({
+      status: nextStatus,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", eventId)
+    .eq("guild_id", access.guild.guild_id);
+
+  if (updateErr) {
+    return NextResponse.json(
+      { error: "Không thể cập nhật trạng thái sự kiện." },
+      { status: 500 }
+    );
+  }
+
+  return NextResponse.json({ ok: true, eventId, status: nextStatus });
+}
+
+export async function DELETE(
+  _req: NextRequest,
+  context: { params: Promise<{ eventId: string }> }
+) {
+  const session = await getSessionFromCookies();
+  if (!session) {
+    return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
+  }
+
+  const { eventId } = await context.params;
+  if (!eventId) {
+    return NextResponse.json({ error: "Thiếu eventId." }, { status: 400 });
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data: event, error: evErr } = await supabase
+    .from("events")
+    .select("id, guild_id, status")
+    .eq("id", eventId)
+    .maybeSingle();
+
+  if (evErr || !event) {
+    return NextResponse.json({ error: "Không tìm thấy sự kiện." }, { status: 404 });
+  }
+
+  const access = await verifyLeaderAccessForGuild(
+    event.guild_id as string,
+    session.discordId
+  );
+  if (!access.ok) {
+    return NextResponse.json(
+      { error: access.message, code: access.code },
+      { status: access.status }
+    );
+  }
+
+  const { data: formRow } = await supabase
+    .from("formations")
+    .select("is_finalized, announced_message_id")
+    .eq("event_id", eventId)
+    .maybeSingle();
+
+  const isAnnounced = Boolean(
+    formRow?.is_finalized && formRow?.announced_message_id
+  );
+  const currentStatus = event.status as EventStatus;
+
+  if (currentStatus === "PUBLISHED" || currentStatus === "ARCHIVED" || isAnnounced) {
+    return NextResponse.json(
+      {
+        error:
+          "Không thể xóa trận đã công bố ảnh đội hình để tránh mất lịch sử đánh & điểm ăn ý. Hãy dùng chức năng Lưu trữ thay thế.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const { error: deleteErr } = await supabase
+    .from("events")
+    .delete()
+    .eq("id", eventId)
+    .eq("guild_id", access.guild.guild_id);
+
+  if (deleteErr) {
+    return NextResponse.json(
+      { error: "Không thể xóa sự kiện lúc này." },
+      { status: 500 }
+    );
+  }
+
+  return NextResponse.json({ ok: true, deletedId: eventId });
+}

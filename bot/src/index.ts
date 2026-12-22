@@ -46,6 +46,7 @@ import {
 } from "./handlers/predictionInteractions";
 import { registerDailyRankJob } from "./jobs/dailyRankUpdate";
 import { registerWeeklyJobs } from "./jobs/weeklyBangChien";
+import { registerWeeklyKpiRewardJobs } from "./jobs/weeklyKpiRewards";
 import {
   handleRankMessageCreate,
   handleRankVoiceStateUpdate,
@@ -66,6 +67,7 @@ client.once(Events.ClientReady, (readyClient) => {
   void preloadWhitelistCache();
   void preloadRankApplicationEmojis(readyClient);
   registerWeeklyJobs(readyClient);
+  registerWeeklyKpiRewardJobs(readyClient);
   registerDailyRankJob();
   startVoiceActivityTracker(readyClient);
 });

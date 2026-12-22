@@ -175,7 +175,7 @@ export function computePvpTitles(
   return result;
 }
 
-function buildRankedEntries(
+export function buildRankedEntries(
   records: readonly PvpKpiTitleRecord[],
   profiles: readonly PvpMemberProfileLite[]
 ): RankedPvpEntry[] {

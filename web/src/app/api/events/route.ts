@@ -24,6 +24,23 @@ export async function GET(req: NextRequest) {
   }
 
   const supabase = getSupabaseAdmin();
+
+  // Tự động lưu trữ các trận PUBLISHED đã qua > 7 ngày (giữ nguyên toàn bộ lịch sử & synergy)
+  try {
+    const archiveCutoffIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    await supabase
+      .from("events")
+      .update({
+        status: "ARCHIVED",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("guild_id", guildId)
+      .eq("status", "PUBLISHED")
+      .lt("start_time", archiveCutoffIso);
+  } catch (err) {
+    console.error("[EventsGET] Cảnh báo auto-archive:", err);
+  }
+
   const { data: events, error: evErr } = await supabase
     .from("events")
     .select(
@@ -31,7 +48,7 @@ export async function GET(req: NextRequest) {
     )
     .eq("guild_id", guildId)
     .order("start_time", { ascending: false })
-    .limit(50);
+    .limit(100);
 
   if (evErr) {
     return NextResponse.json(

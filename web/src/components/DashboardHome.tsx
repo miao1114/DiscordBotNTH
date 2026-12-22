@@ -4,17 +4,23 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   Calendar,
   CheckCircle2,
   Clock,
   FlaskConical,
+  History,
   LogIn,
   LogOut,
   ShieldAlert,
   Swords,
+  Trash2,
   Users,
 } from "lucide-react";
 import { SECT_LIST, TEAM_RULES } from "@shared/constants";
+import ConfirmModal from "@/components/ConfirmModal";
+import ToastContainer, { useToast } from "@/components/ToastContainer";
 import type { DiscordSessionUser } from "@/lib/session";
 
 interface GuildItem {
@@ -80,6 +86,14 @@ export default function DashboardHome({
   const [loadingEvents, setLoadingEvents] = useState<boolean>(false);
   const [configError, setConfigError] = useState<string | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"active" | "history">("active");
+  const [historyVisibleCount, setHistoryVisibleCount] = useState<number>(10);
+  const [busyEventId, setBusyEventId] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    type: "delete" | "archive";
+    event: EventListItem;
+  } | null>(null);
+  const { toasts, showToast, dismissToast } = useToast();
 
   useEffect(() => {
     if (!user) return;
@@ -128,6 +142,7 @@ export default function DashboardHome({
     let cancelled = false;
     setLoadingEvents(true);
     setEventsError(null);
+    setHistoryVisibleCount(10);
 
     fetch(`/api/events?guildId=${encodeURIComponent(selectedGuildId)}`, {
       cache: "no-store",
@@ -164,7 +179,77 @@ export default function DashboardHome({
     setEvents([]);
   }
 
+  async function handleDeleteEvent(ev: EventListItem) {
+    setBusyEventId(ev.id);
+    try {
+      const res = await fetch(`/api/events/${encodeURIComponent(ev.id)}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        showToast(data.error ?? "Không thể xóa sự kiện.", "error");
+        return;
+      }
+      setEvents((prev) => prev.filter((item) => item.id !== ev.id));
+      showToast(`Đã xóa trận "${ev.title}".`, "success");
+    } catch {
+      showToast("Lỗi kết nối khi xóa sự kiện.", "error");
+    } finally {
+      setBusyEventId(null);
+    }
+  }
+
+  async function handleArchiveEvent(ev: EventListItem, action: "archive" | "unarchive") {
+    setBusyEventId(ev.id);
+    try {
+      const res = await fetch(`/api/events/${encodeURIComponent(ev.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        status?: EventListItem["status"];
+        error?: string;
+      };
+      if (!res.ok || !data.status) {
+        showToast(data.error ?? "Không thể cập nhật trạng thái sự kiện.", "error");
+        return;
+      }
+      const nextStatus = data.status;
+      setEvents((prev) =>
+        prev.map((item) => (item.id === ev.id ? { ...item, status: nextStatus } : item))
+      );
+      showToast(
+        action === "archive"
+          ? `Đã lưu trữ trận "${ev.title}" (giữ nguyên lịch sử & điểm).`
+          : `Đã khôi phục trận "${ev.title}" về mục Đang hoạt động.`,
+        "success"
+      );
+    } catch {
+      showToast("Lỗi kết nối khi cập nhật sự kiện.", "error");
+    } finally {
+      setBusyEventId(null);
+    }
+  }
+
   const activeGuild = guilds.find((g) => g.guild_id === selectedGuildId) ?? null;
+  const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const isEventInHistory = (ev: EventListItem): boolean => {
+    if (ev.status === "ARCHIVED") return true;
+    if (ev.status === "PUBLISHED") {
+      const startMs = Date.parse(ev.start_time);
+      return !Number.isNaN(startMs) && startMs < sevenDaysAgoMs;
+    }
+    return false;
+  };
+  const activeEvents = events.filter((ev) => !isEventInHistory(ev));
+  const historyEvents = events.filter((ev) => isEventInHistory(ev));
+  const displayedEvents =
+    activeTab === "active"
+      ? activeEvents
+      : historyEvents.slice(0, historyVisibleCount);
+  const hasMoreHistory =
+    activeTab === "history" && historyEvents.length > historyVisibleCount;
 
   if (!user) {
     return (
@@ -405,105 +490,250 @@ export default function DashboardHome({
               trên Discord.
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {events.map((ev) => {
-                const isBc = ev.event_type === "BANG_CHIEN";
-                const statusMap: Record<
-                  EventListItem["status"],
-                  { label: string; cls: string }
-                > = {
-                  OPEN: {
-                    label: "Đang mở",
-                    cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-                  },
-                  LOCKED: {
-                    label: "Đã chốt sổ",
-                    cls: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-                  },
-                  PUBLISHED: {
-                    label: "Đã công bố",
-                    cls: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
-                  },
-                  ARCHIVED: {
-                    label: "Lưu trữ",
-                    cls: "bg-gray-500/15 text-gray-300 border-gray-500/30",
-                  },
-                };
-                const st = statusMap[ev.status];
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2 border-b border-gray-800 pb-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("active")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
+                    activeTab === "active"
+                      ? "border-indigo-500/50 bg-indigo-500/20 text-indigo-200"
+                      : "border-gray-800 bg-gray-900/60 text-gray-400 hover:border-gray-700 hover:text-gray-200"
+                  }`}
+                >
+                  <Swords className="h-3.5 w-3.5" />
+                  Đang hoạt động
+                  <span className="ml-0.5 rounded-full bg-black/30 px-1.5 py-0.5 text-[11px]">
+                    {activeEvents.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("history")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${
+                    activeTab === "history"
+                      ? "border-indigo-500/50 bg-indigo-500/20 text-indigo-200"
+                      : "border-gray-800 bg-gray-900/60 text-gray-400 hover:border-gray-700 hover:text-gray-200"
+                  }`}
+                >
+                  <History className="h-3.5 w-3.5" />
+                  Lịch sử
+                  <span className="ml-0.5 rounded-full bg-black/30 px-1.5 py-0.5 text-[11px]">
+                    {historyEvents.length}
+                  </span>
+                </button>
+                {activeTab === "history" && (
+                  <span className="text-[11px] text-gray-500 sm:ml-auto">
+                    Trận đã công bố quá 7 ngày tự động chuyển vào đây • Giữ nguyên điểm & lịch sử
+                  </span>
+                )}
+              </div>
 
-                return (
-                  <div
-                    key={ev.id}
-                    className="flex flex-col justify-between rounded-xl border border-gray-800 bg-gray-900/70 p-4 transition hover:border-gray-700"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
-                            isBc
-                              ? "bg-rose-500/20 text-rose-300"
-                              : "bg-amber-500/20 text-amber-300"
-                          }`}
-                        >
-                          {isBc ? "🏯 Bang Chiến" : "⚔️ Scrim"}
-                        </span>
+              {displayedEvents.length === 0 ? (
+                <div className="rounded-xl border border-gray-800 bg-gray-900/40 p-8 text-center text-sm text-gray-400">
+                  {activeTab === "active"
+                    ? "Hiện không có trận nào đang hoạt động."
+                    : "Chưa có trận nào trong mục Lịch sử."}
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {displayedEvents.map((ev) => {
+                    const isBc = ev.event_type === "BANG_CHIEN";
+                    const isBusy = busyEventId === ev.id;
+                    const canDelete =
+                      !ev.hasAnnounced &&
+                      (ev.status === "OPEN" || ev.status === "LOCKED");
+                    const canArchive = ev.status === "PUBLISHED";
+                    const canUnarchive = ev.status === "ARCHIVED";
 
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${st.cls}`}>
-                            {st.label}
-                          </span>
-                          {ev.hasAnnounced ? (
-                            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                              Đã gửi Discord
-                            </span>
-                          ) : ev.hasFormationDraft ? (
-                            <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300">
-                              Đã lưu chưa gửi
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
+                    const statusMap: Record<
+                      EventListItem["status"],
+                      { label: string; cls: string }
+                    > = {
+                      OPEN: {
+                        label: "Đang mở",
+                        cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+                      },
+                      LOCKED: {
+                        label: "Đã chốt sổ",
+                        cls: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+                      },
+                      PUBLISHED: {
+                        label: "Đã công bố",
+                        cls: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+                      },
+                      ARCHIVED: {
+                        label: "Lưu trữ",
+                        cls: "bg-gray-500/15 text-gray-300 border-gray-500/30",
+                      },
+                    };
+                    const st = statusMap[ev.status];
 
-                      <h3 className="mt-2.5 text-base font-bold text-white">{ev.title}</h3>
-
-                      <div className="mt-2 space-y-1 text-xs text-gray-400">
-                        <div className="flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5 text-gray-500" />
-                          Giờ đánh: <span className="text-gray-200">{formatVnDateTime(ev.start_time)}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Clock className="h-3.5 w-3.5 text-gray-500" />
-                          Chốt sổ: <span className="text-gray-300">{formatVnDateTime(ev.lock_time)}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-800/80 pt-3">
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1 font-semibold text-white">
-                          <Users className="h-3.5 w-3.5 text-indigo-400" />
-                          {ev.counts.totalJoin}/{ev.max_participants}
-                        </span>
-                        <span className="text-gray-500">•</span>
-                        <span className="text-pink-300">TV {ev.counts.tv}</span>
-                        <span className="text-amber-300">TY {ev.counts.ty}</span>
-                        <span className="text-sky-300">DPS {ev.counts.dps}</span>
-                      </div>
-
-                      <Link
-                        href={`/events/${ev.id}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500"
+                    return (
+                      <div
+                        key={ev.id}
+                        className="flex flex-col justify-between rounded-xl border border-gray-800 bg-gray-900/70 p-4 transition hover:border-gray-700"
                       >
-                        Xếp đội hình
-                      </Link>
-                    </div>
-                  </div>
-                );
-              })}
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
+                                isBc
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-amber-500/20 text-amber-300"
+                              }`}
+                            >
+                              {isBc ? "🏯 Bang Chiến" : "⚔️ Scrim"}
+                            </span>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${st.cls}`}
+                              >
+                                {st.label}
+                              </span>
+                              {ev.hasAnnounced ? (
+                                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                                  Đã gửi Discord
+                                </span>
+                              ) : ev.hasFormationDraft ? (
+                                <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+                                  Đã lưu chưa gửi
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <h3 className="mt-2.5 text-base font-bold text-white">{ev.title}</h3>
+
+                          <div className="mt-2 space-y-1 text-xs text-gray-400">
+                            <div className="flex items-center gap-1.5">
+                              <Calendar className="h-3.5 w-3.5 text-gray-500" />
+                              Giờ đánh:{" "}
+                              <span className="text-gray-200">
+                                {formatVnDateTime(ev.start_time)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Clock className="h-3.5 w-3.5 text-gray-500" />
+                              Chốt sổ:{" "}
+                              <span className="text-gray-300">
+                                {formatVnDateTime(ev.lock_time)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-800/80 pt-3">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="inline-flex items-center gap-1 font-semibold text-white">
+                              <Users className="h-3.5 w-3.5 text-indigo-400" />
+                              {ev.counts.totalJoin}/{ev.max_participants}
+                            </span>
+                            <span className="text-gray-500">•</span>
+                            <span className="text-pink-300">TV {ev.counts.tv}</span>
+                            <span className="text-amber-300">TY {ev.counts.ty}</span>
+                            <span className="text-sky-300">DPS {ev.counts.dps}</span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {canDelete && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmAction({ type: "delete", event: ev })}
+                                title="Xóa trận nháp / test"
+                                aria-label={`Xóa trận ${ev.title}`}
+                                className="inline-flex items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {canArchive && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmAction({ type: "archive", event: ev })}
+                                title="Lưu trữ vào tab Lịch sử"
+                                aria-label={`Lưu trữ trận ${ev.title}`}
+                                className="inline-flex items-center justify-center rounded-lg border border-gray-700 bg-gray-800/80 p-2 text-gray-300 transition hover:border-gray-600 hover:bg-gray-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                <Archive className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {canUnarchive && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleArchiveEvent(ev, "unarchive")}
+                                title="Khôi phục về Đang hoạt động"
+                                aria-label={`Khôi phục trận ${ev.title}`}
+                                className="inline-flex items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 p-2 text-indigo-300 transition hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                <ArchiveRestore className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+
+                            <Link
+                              href={`/events/${ev.id}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500"
+                            >
+                              {ev.status === "ARCHIVED" ? "Xem đội hình" : "Xếp đội hình"}
+                            </Link>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {hasMoreHistory && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryVisibleCount((prev) => prev + 10)}
+                    className="rounded-lg border border-gray-700 bg-gray-900 px-4 py-2 text-xs font-semibold text-gray-300 transition hover:border-gray-600 hover:bg-gray-800 hover:text-white"
+                  >
+                    Xem thêm ({historyEvents.length - historyVisibleCount} trận cũ)
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>
       )}
+
+      <ConfirmModal
+        isOpen={confirmAction !== null}
+        title={
+          confirmAction?.type === "delete"
+            ? "Xóa trận nháp / test?"
+            : "Lưu trữ trận đấu?"
+        }
+        description={
+          confirmAction?.type === "delete"
+            ? `Bạn có chắc muốn xóa vĩnh viễn trận "${confirmAction.event.title}" cùng toàn bộ danh sách báo danh & đội hình nháp của trận này? Không thể hoàn tác.`
+            : confirmAction
+              ? `Chuyển trận "${confirmAction.event.title}" sang tab Lịch sử để gọn màn hình chính. Toàn bộ số trận /pnth, điểm Rank và điểm ăn ý vẫn được giữ nguyên 100%.`
+              : ""
+        }
+        variant={confirmAction?.type === "delete" ? "danger" : "info"}
+        confirmLabel={confirmAction?.type === "delete" ? "Xóa vĩnh viễn" : "Lưu trữ"}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          if (!confirmAction) return;
+          const target = confirmAction;
+          setConfirmAction(null);
+          if (target.type === "delete") {
+            void handleDeleteEvent(target.event);
+          } else {
+            void handleArchiveEvent(target.event, "archive");
+          }
+        }}
+      />
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </main>
   );
 }

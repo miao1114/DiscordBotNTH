@@ -99,12 +99,43 @@ export async function recalculateGuildRanks(
   return { total: rows.length, updated: toUpsert.length };
 }
 
+async function archiveOldPublishedEvents(): Promise<void> {
+  try {
+    const now = new Date();
+    const cutoffIso = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const { data, error } = await supabase
+      .from("events")
+      .update({
+        status: "ARCHIVED",
+        updated_at: now.toISOString(),
+      })
+      .eq("status", "PUBLISHED")
+      .lt("start_time", cutoffIso)
+      .select("id");
+
+    if (error) {
+      console.error("[DailyRank] Lỗi tự động lưu trữ trận cũ:", error.message);
+      return;
+    }
+    const count = (data ?? []).length;
+    if (count > 0) {
+      console.log(`[DailyRank] Đã tự động lưu trữ ${count} trận PUBLISHED quá 7 ngày.`);
+    }
+  } catch (err) {
+    console.error(
+      "[DailyRank] Cảnh báo auto-archive trận cũ:",
+      err instanceof Error ? err.message : err
+    );
+  }
+}
+
 export async function runDailyRankUpdate(): Promise<void> {
   if (isDailyRankJobRunning) return;
   isDailyRankJobRunning = true;
 
   try {
     console.log("[DailyRank] Bắt đầu cập nhật Top 30 & 10 bậc Rank Bang Hội lúc 00:00...");
+    await archiveOldPublishedEvents();
     const { data: guilds, error } = await supabase
       .from("guilds")
       .select("guild_id, rank_season_label")
