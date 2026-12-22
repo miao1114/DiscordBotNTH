@@ -1,8 +1,16 @@
 export type GuildRankTier = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
+export const FORMATION_RANK_SOURCE_TYPES = [
+  "BANG_CHIEN",
+  "SCRIM",
+  "BANG_CHIEN_RESERVE",
+  "SCRIM_RESERVE",
+] as const;
+
+export type FormationRankSourceType = (typeof FORMATION_RANK_SOURCE_TYPES)[number];
+
 export type RankPointSourceType =
-  | "BANG_CHIEN"
-  | "SCRIM"
+  | FormationRankSourceType
   | "KPI_WEEKLY"
   | "KPI_TOP1_GUILD"
   | "KPI_TOP2_GUILD"
@@ -179,6 +187,8 @@ export const RANK_POINT_RULES = {
   DAILY_VOICE_CAP: 80,
   BANG_CHIEN_POINTS: 200,
   SCRIM_POINTS: 100,
+  BANG_CHIEN_RESERVE_POINTS: 50,
+  SCRIM_RESERVE_POINTS: 25,
   KPI_WEEKLY_POINTS: 100,
   KPI_TOP1_GUILD_POINTS: 150,
   KPI_TOP2_GUILD_POINTS: 120,
@@ -326,4 +336,162 @@ export function buildRankProgressBar(
 ): string {
   const parts = buildRankProgressParts(points, tier, position, thresholdAbove, thresholdBelow);
   return `${parts.barLine}\n\u00A0\u00A0↳ ${parts.detailLine}`;
+}
+
+export interface FormationRankLogInput {
+  discord_id: string;
+  source_type: FormationRankSourceType;
+  points: number;
+}
+
+export interface FormationRankSyncAction {
+  discordId: string;
+  oldPoints: number;
+  newPoints: number;
+  delta: number;
+  nextLog: {
+    sourceType: FormationRankSourceType;
+    points: number;
+  } | null;
+  hadExistingLogs: boolean;
+}
+
+/**
+ * Tính bậc rank hiện tại & đỉnh cao sau khi cộng hoặc trừ điểm.
+ * - Khi cộng điểm (delta >= 0): cho phép thăng hạng ngay tới bậc 7, không hạ bậc 8..10 trước 00:00.
+ * - Khi trừ điểm (delta < 0): hạ bậc ngay nếu tụt xuống dưới mốc 4.000 (bậc 1..6), giữ nguyên peak_rank_tier lịch sử.
+ */
+export function computeNextRankTiersAfterDelta(params: {
+  currentRankTier: number;
+  peakRankTier: number;
+  newPoints: number;
+  delta: number;
+}): { currentRankTier: GuildRankTier; peakRankTier: GuildRankTier } {
+  const clampedCurrent = Math.min(10, Math.max(1, Math.floor(params.currentRankTier || 1))) as GuildRankTier;
+  const clampedPeak = Math.min(10, Math.max(1, Math.floor(params.peakRankTier || 1))) as GuildRankTier;
+  const newBaseTier = calculateBaseRankTier(params.newPoints);
+
+  if (params.delta >= 0) {
+    const nextCurrent = Math.max(clampedCurrent, newBaseTier) as GuildRankTier;
+    const nextPeak = Math.max(clampedPeak, nextCurrent) as GuildRankTier;
+    return { currentRankTier: nextCurrent, peakRankTier: nextPeak };
+  }
+
+  const nextCurrent = (newBaseTier < 7 ? newBaseTier : Math.max(7, clampedCurrent)) as GuildRankTier;
+  return { currentRankTier: nextCurrent, peakRankTier: clampedPeak };
+}
+
+/**
+ * Lập kế hoạch đối soát điểm 2 chiều (idempotent) cho 1 trận Bang Chiến / Scrim:
+ * - Thành viên trong team chính (`mainDiscordIds`): nhận 200 (BC) / 100 (Scrim).
+ * - Thành viên báo danh JOIN nhưng không vào team chính (`reserveDiscordIds`): nhận 50 (BC) / 25 (Scrim).
+ * - Thành viên từng có log nhưng không còn trong cả 2 tập (VD bị đánh dấu vắng `/vang-tran`): thu hồi về 0.
+ */
+export function computeFormationRankSyncPlan(params: {
+  eventType: "BANG_CHIEN" | "SCRIM";
+  mainDiscordIds: readonly string[];
+  reserveDiscordIds: readonly string[];
+  existingLogs: readonly FormationRankLogInput[];
+}): {
+  mainSourceType: FormationRankSourceType;
+  mainPoints: number;
+  reserveSourceType: FormationRankSourceType;
+  reservePoints: number;
+  actions: FormationRankSyncAction[];
+} {
+  const mainSourceType: FormationRankSourceType =
+    params.eventType === "BANG_CHIEN" ? "BANG_CHIEN" : "SCRIM";
+  const mainPoints =
+    params.eventType === "BANG_CHIEN"
+      ? RANK_POINT_RULES.BANG_CHIEN_POINTS
+      : RANK_POINT_RULES.SCRIM_POINTS;
+  const reserveSourceType: FormationRankSourceType =
+    params.eventType === "BANG_CHIEN" ? "BANG_CHIEN_RESERVE" : "SCRIM_RESERVE";
+  const reservePoints =
+    params.eventType === "BANG_CHIEN"
+      ? RANK_POINT_RULES.BANG_CHIEN_RESERVE_POINTS
+      : RANK_POINT_RULES.SCRIM_RESERVE_POINTS;
+
+  const mainSet = new Set<string>();
+  for (const id of params.mainDiscordIds) {
+    const trimmed = id.trim();
+    if (trimmed) mainSet.add(trimmed);
+  }
+
+  const reserveSet = new Set<string>();
+  for (const id of params.reserveDiscordIds) {
+    const trimmed = id.trim();
+    if (trimmed && !mainSet.has(trimmed)) {
+      reserveSet.add(trimmed);
+    }
+  }
+
+  const logsByUser = new Map<string, FormationRankLogInput[]>();
+  for (const log of params.existingLogs) {
+    const trimmed = log.discord_id.trim();
+    if (!trimmed) continue;
+    const list = logsByUser.get(trimmed) ?? [];
+    list.push(log);
+    logsByUser.set(trimmed, list);
+  }
+
+  const allUserIds = new Set<string>([
+    ...mainSet,
+    ...reserveSet,
+    ...logsByUser.keys(),
+  ]);
+
+  const actions: FormationRankSyncAction[] = [];
+
+  for (const discordId of allUserIds) {
+    const userLogs = logsByUser.get(discordId) ?? [];
+    const oldPoints = userLogs.reduce(
+      (sum, row) => sum + (Number.isFinite(row.points) ? row.points : 0),
+      0
+    );
+
+    const target: FormationRankSyncAction["nextLog"] = mainSet.has(discordId)
+      ? { sourceType: mainSourceType, points: mainPoints }
+      : reserveSet.has(discordId)
+        ? { sourceType: reserveSourceType, points: reservePoints }
+        : null;
+
+    if (target === null) {
+      if (userLogs.length === 0) continue;
+      actions.push({
+        discordId,
+        oldPoints,
+        newPoints: 0,
+        delta: -oldPoints,
+        nextLog: null,
+        hadExistingLogs: true,
+      });
+      continue;
+    }
+
+    if (
+      userLogs.length === 1 &&
+      userLogs[0].source_type === target.sourceType &&
+      userLogs[0].points === target.points
+    ) {
+      continue;
+    }
+
+    actions.push({
+      discordId,
+      oldPoints,
+      newPoints: target.points,
+      delta: target.points - oldPoints,
+      nextLog: target,
+      hadExistingLogs: userLogs.length > 0,
+    });
+  }
+
+  return {
+    mainSourceType,
+    mainPoints,
+    reserveSourceType,
+    reservePoints,
+    actions,
+  };
 }

@@ -32,8 +32,14 @@ export const nopKpiCommand = new SlashCommandBuilder()
   .addAttachmentOption((opt) =>
     opt
       .setName("hinh_anh")
-      .setDescription("Ảnh chụp màn hình điểm Rank làm bằng chứng")
+      .setDescription("Ảnh chụp màn hình điểm Rank làm bằng chứng (ảnh 1)")
       .setRequired(true)
+  )
+  .addAttachmentOption((opt) =>
+    opt
+      .setName("hinh_anh_2")
+      .setDescription("Ảnh chụp bằng chứng thứ 2, VD: Thí Kiếm + Luận Võ (tùy chọn)")
+      .setRequired(false)
   )
   .addIntegerOption((opt) =>
     opt
@@ -67,6 +73,7 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
   const guildId = interaction.guildId;
   const score = interaction.options.getInteger("diem", true);
   const attachment = interaction.options.getAttachment("hinh_anh", true);
+  const attachment2 = interaction.options.getAttachment("hinh_anh_2");
   const matchesPlayed = interaction.options.getInteger("so_tran");
   const winRateRaw = interaction.options.getNumber("ti_le_thang");
   const winRate =
@@ -74,10 +81,21 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
 
   if (!isImageAttachment(attachment.contentType, attachment.name)) {
     await interaction.editReply({
-      content: "❌ Tệp đính kèm phải là hình ảnh (PNG, JPG, WEBP, GIF).",
+      content: "❌ Tệp đính kèm (`hinh_anh`) phải là hình ảnh (PNG, JPG, WEBP, GIF).",
     });
     return;
   }
+
+  if (attachment2 && !isImageAttachment(attachment2.contentType, attachment2.name)) {
+    await interaction.editReply({
+      content: "❌ Tệp đính kèm thứ 2 (`hinh_anh_2`) phải là hình ảnh (PNG, JPG, WEBP, GIF).",
+    });
+    return;
+  }
+
+  const evidenceUrls = attachment2
+    ? `${attachment.url}\n${attachment2.url}`
+    : attachment.url;
 
   const channel = await interaction.client.channels.fetch(interaction.channelId).catch(() => null);
   if (!channel || !channel.isTextBased() || !("send" in channel)) {
@@ -143,6 +161,16 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
     .setFooter({ text: "Chờ Admin / Leader duyệt" })
     .setTimestamp();
 
+  const embeds: EmbedBuilder[] = [reviewEmbed];
+  if (attachment2) {
+    embeds.push(
+      new EmbedBuilder()
+        .setTitle("📷 Ảnh bằng chứng #2")
+        .setColor(0xf59e0b)
+        .setImage(attachment2.url)
+    );
+  }
+
   const reviewButtons = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`kpi_approve:${interaction.user.id}`)
@@ -157,7 +185,7 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
   );
 
   const sentMsg = await channel.send({
-    embeds: [reviewEmbed],
+    embeds,
     components: [reviewButtons],
   });
 
@@ -171,7 +199,7 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
         pending_score: score,
         pending_matches_played: matchesPlayed,
         pending_win_rate: winRate,
-        pending_evidence_url: attachment.url,
+        pending_evidence_url: evidenceUrls,
         pending_channel_id: sentMsg.channelId,
         pending_message_id: sentMsg.id,
       })
@@ -188,7 +216,7 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
         pending_score: score,
         pending_matches_played: matchesPlayed,
         pending_win_rate: winRate,
-        pending_evidence_url: attachment.url,
+        pending_evidence_url: evidenceUrls,
         pending_channel_id: sentMsg.channelId,
         pending_message_id: sentMsg.id,
         updated_at: new Date().toISOString(),
@@ -317,15 +345,18 @@ export async function handleKpiReviewButton(interaction: ButtonInteraction) {
         .setDisabled(true)
     );
 
-    const existingEmbed = interaction.message.embeds[0];
-    const updatedEmbeds = existingEmbed
-      ? [
-          EmbedBuilder.from(existingEmbed)
-            .setColor(0x10b981)
-            .setFooter({ text: `Đã duyệt bởi ${interaction.user.username}` })
-            .setTimestamp(),
-        ]
-      : undefined;
+    const existingEmbeds = interaction.message.embeds;
+    const updatedEmbeds =
+      existingEmbeds.length > 0
+        ? existingEmbeds.map((emb, idx) =>
+            idx === 0
+              ? EmbedBuilder.from(emb)
+                  .setColor(0x10b981)
+                  .setFooter({ text: `Đã duyệt bởi ${interaction.user.username}` })
+                  .setTimestamp()
+              : EmbedBuilder.from(emb).setColor(0x10b981)
+          )
+        : undefined;
 
     await interaction.message
       .edit({
@@ -394,15 +425,18 @@ export async function handleKpiReviewButton(interaction: ButtonInteraction) {
       .setDisabled(true)
   );
 
-  const existingEmbed = interaction.message.embeds[0];
-  const updatedEmbeds = existingEmbed
-    ? [
-        EmbedBuilder.from(existingEmbed)
-          .setColor(0xef4444)
-          .setFooter({ text: `Đã từ chối bởi ${interaction.user.username}` })
-          .setTimestamp(),
-      ]
-    : undefined;
+  const existingEmbeds = interaction.message.embeds;
+  const updatedEmbeds =
+    existingEmbeds.length > 0
+      ? existingEmbeds.map((emb, idx) =>
+          idx === 0
+            ? EmbedBuilder.from(emb)
+                .setColor(0xef4444)
+                .setFooter({ text: `Đã từ chối bởi ${interaction.user.username}` })
+                .setTimestamp()
+            : EmbedBuilder.from(emb).setColor(0xef4444)
+        )
+      : undefined;
 
   await interaction.message
     .edit({

@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isCountableFormation } from "@shared/rosterPriority";
 import { verifyLeaderAccessForGuild } from "@/lib/discordAuth";
 import { saveFormationDraft } from "@/lib/formationPersist";
+import { awardFormationRankPointsOnWeb } from "@/lib/rankPointsServer";
 import { getSessionFromCookies } from "@/lib/session";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { recomputeGuildPlayerSynergy } from "@/lib/synergyServer";
 
 export async function PUT(
   req: NextRequest,
@@ -17,7 +20,7 @@ export async function PUT(
   const supabase = getSupabaseAdmin();
   const { data: event } = await supabase
     .from("events")
-    .select("id, guild_id")
+    .select("id, guild_id, event_type, status")
     .eq("id", eventId)
     .maybeSingle();
 
@@ -56,10 +59,47 @@ export async function PUT(
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
 
+  // Nếu trận đã công bố trước đó, tự động tính lại synergy và đối soát điểm 2 chiều
+  const { data: formMeta } = await supabase
+    .from("formations")
+    .select("id, is_finalized, announced_message_id, announced_at")
+    .eq("id", result.formationId)
+    .maybeSingle();
+
+  let syncedPublishedFormation = false;
+  if (
+    formMeta &&
+    isCountableFormation(
+      formMeta as {
+        is_finalized: boolean;
+        announced_message_id: string | null;
+        announced_at: string | null;
+      },
+      event.status as string
+    )
+  ) {
+    syncedPublishedFormation = true;
+    try {
+      await recomputeGuildPlayerSynergy(access.guild.guild_id);
+    } catch (err) {
+      console.error("[FormationSave] Cảnh báo recompute player_synergy:", err);
+    }
+    try {
+      await awardFormationRankPointsOnWeb({
+        guildId: access.guild.guild_id,
+        formationId: result.formationId,
+        eventType: event.event_type as "BANG_CHIEN" | "SCRIM",
+      });
+    } catch (err) {
+      console.error("[FormationSave] Cảnh báo đồng bộ điểm Rank Bang Hội:", err);
+    }
+  }
+
   return NextResponse.json({
     ok: true,
     formationId: result.formationId,
     savedSlotCount: result.savedSlotCount,
     updatedAt: result.updatedAt,
+    syncedPublishedFormation,
   });
 }

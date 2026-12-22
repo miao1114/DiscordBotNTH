@@ -279,6 +279,8 @@ CREATE TABLE IF NOT EXISTS member_rank_point_logs (
     source_type IN (
       'BANG_CHIEN',
       'SCRIM',
+      'BANG_CHIEN_RESERVE',
+      'SCRIM_RESERVE',
       'KPI_WEEKLY',
       'KPI_TOP1_GUILD',
       'KPI_TOP2_GUILD',

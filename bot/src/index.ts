@@ -25,6 +25,7 @@ import { handleTuyenScrimCommand } from "./commands/tuyen-scrim";
 import { handleMoBangChienCommand } from "./commands/mo-bang-chien";
 import { handleChotBaoDanhCommand } from "./commands/chot-bao-danh";
 import { handleChotDuDoanCommand } from "./commands/chot-du-doan";
+import { handleVangTranCommand } from "./commands/vang-tran";
 import { handleNhacBaoDanhCommand } from "./commands/nhac-bao-danh";
 import { handleDemoDongNguoiCommand } from "./commands/demo-dong-nguoi";
 import {
@@ -150,6 +151,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
           return await handleChotBaoDanhCommand(interaction);
         case "chot-du-doan":
           return await handleChotDuDoanCommand(interaction);
+        case "vang-tran":
+          return await handleVangTranCommand(interaction);
         case "nhac-bao-danh":
           return await handleNhacBaoDanhCommand(interaction);
         case "demo-dong-nguoi":

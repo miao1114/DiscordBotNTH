@@ -59,6 +59,55 @@ export async function handleEventAutocomplete(interaction: AutocompleteInteracti
     return;
   }
 
+  if (interaction.commandName === "vang-tran") {
+    const { data: formations, error: formErr } = await supabase
+      .from("formations")
+      .select("event_id, announced_at")
+      .eq("guild_id", interaction.guildId)
+      .eq("is_finalized", true)
+      .not("announced_message_id", "is", null)
+      .not("announced_at", "is", null)
+      .order("announced_at", { ascending: false })
+      .limit(25);
+
+    if (formErr || !formations || formations.length === 0) {
+      await interaction.respond([]);
+      return;
+    }
+
+    const eventIds = Array.from(
+      new Set(formations.map((f) => f.event_id as string))
+    );
+    const { data: evRows, error: evErr } = await supabase
+      .from("events")
+      .select("id, title, event_type, start_time, status")
+      .eq("guild_id", interaction.guildId)
+      .in("status", ["PUBLISHED", "ARCHIVED"])
+      .in("id", eventIds)
+      .order("start_time", { ascending: false });
+
+    if (evErr || !evRows) {
+      await interaction.respond([]);
+      return;
+    }
+
+    const choices = evRows
+      .map((ev) => {
+        const prefix = ev.event_type === "BANG_CHIEN" ? "[BC]" : "[Scrim]";
+        const timeLabel = formatVnDateTime(new Date(ev.start_time as string));
+        const label = `${prefix} ${ev.title} (${timeLabel})`.slice(0, 100);
+        return {
+          name: label,
+          value: ev.id as string,
+        };
+      })
+      .filter((c) => !query || c.name.toLowerCase().includes(query))
+      .slice(0, 25);
+
+    await interaction.respond(choices);
+    return;
+  }
+
   let dbQuery = supabase
     .from("events")
     .select("id, title, event_type, start_time")

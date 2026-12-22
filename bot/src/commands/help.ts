@@ -45,6 +45,7 @@ export async function handleHelpCommand(interaction: ChatInputCommandInteraction
           "• `/nhac-bao-danh` — Kiểm tra và nhắc những thành viên chưa báo danh.",
           "• `/chot-bao-danh` — Chốt sổ báo danh sớm bằng tay.",
           "• `/chot-du-doan` — Chốt kết quả mini-game dự đoán vui và cộng điểm Rank Bang Hội.",
+          "• `/vang-tran` — Đánh dấu người bùng trận (gỡ slot, thu hồi điểm trận, tùy chọn người thay & phạt thêm).",
         ].join("\n"),
         inline: false,
       },

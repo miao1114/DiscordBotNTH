@@ -1,7 +1,11 @@
 import {
+  FORMATION_RANK_SOURCE_TYPES,
+  FormationRankLogInput,
   RANK_POINT_RULES,
   RankPointSourceType,
   calculateBaseRankTier,
+  computeFormationRankSyncPlan,
+  computeNextRankTiersAfterDelta,
 } from "../../../shared/guildRanks";
 import { isCountableFormation } from "../../../shared/rosterPriority";
 import { env } from "../config/env";
@@ -229,6 +233,73 @@ async function addPointsToMemberScore(params: {
   });
 }
 
+async function adjustMemberRankPoints(params: {
+  guildId: string;
+  discordId: string;
+  seasonLabel: string;
+  deltaPoints: number;
+  now?: Date;
+}): Promise<number> {
+  const delta = Math.trunc(params.deltaPoints);
+  if (delta === 0) return 0;
+
+  return enqueueUserRankUpdate(params.guildId, params.discordId, async () => {
+    const now = params.now ?? new Date();
+    const nowIso = now.toISOString();
+    const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+
+    const { data: existingData, error: fetchErr } = await supabase
+      .from("member_rank_scores")
+      .select("*")
+      .eq("guild_id", params.guildId)
+      .eq("discord_id", params.discordId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      throw new Error(`Không thể đọc member_rank_scores: ${fetchErr.message}`);
+    }
+
+    const existing = (existingData ?? null) as MemberRankScoreRecord | null;
+    if (!existing && delta < 0) {
+      return 0;
+    }
+
+    const state = normalizeScoreRowForSeason(existing, params.seasonLabel, todayStr);
+    const newPoints = Math.max(0, state.seasonPoints + delta);
+    const appliedDelta = newPoints - state.seasonPoints;
+
+    const { currentRankTier, peakRankTier } = computeNextRankTiersAfterDelta({
+      currentRankTier: state.currentRankTier,
+      peakRankTier: state.peakRankTier,
+      newPoints,
+      delta: appliedDelta,
+    });
+
+    const { error: upsertErr } = await supabase.from("member_rank_scores").upsert(
+      {
+        guild_id: params.guildId,
+        discord_id: params.discordId,
+        season_label: params.seasonLabel,
+        season_points: newPoints,
+        current_rank_tier: currentRankTier,
+        peak_rank_tier: peakRankTier,
+        daily_msg_points: state.dailyMsgPoints,
+        daily_voice_points: state.dailyVoicePoints,
+        last_activity_date: existing?.last_activity_date ?? todayStr,
+        last_msg_at: state.lastMsgAt,
+        updated_at: nowIso,
+      },
+      { onConflict: "guild_id,discord_id" }
+    );
+
+    if (upsertErr) {
+      throw new Error(`Không thể cập nhật member_rank_scores: ${upsertErr.message}`);
+    }
+
+    return appliedDelta;
+  });
+}
+
 export async function awardMessageActivityPoints(
   guildId: string,
   discordId: string,
@@ -324,14 +395,24 @@ async function tryInsertPointLog(params: {
 }
 
 /**
- * Cộng điểm Bang Chiến (+200) / Scrim (+100) cho toàn bộ thành viên bang chính thức (`is_guest = false`, `team_index > 0`)
- * sau khi đội hình đã chốt và gửi Discord thành công. Chống cộng đúp theo `formation_id`.
+ * Đối soát điểm 2 chiều (idempotent) cho 1 trận Bang Chiến / Scrim:
+ * - Thành viên bang đánh chính (`formation_slots.team_index > 0`, `is_guest = false`): +200 (BC) / +100 (Scrim).
+ * - Thành viên bang báo danh JOIN nhưng không vào team chính (Dự bị nhiệt tình): +50 (BC) / +25 (Scrim).
+ * - Thành viên từng có log nhưng bị gỡ / đánh dấu `DECLINE`: tự động thu hồi điểm cũ.
+ * Chỉ đồng bộ khi formation thỏa `isCountableFormation(formation, ev.status)`.
  */
 export async function awardFormationRankPoints(params: {
   guildId: string;
   formationId: string;
   eventType: EventType;
-}): Promise<{ awardedCount: number; pointsPerMember: number }> {
+}): Promise<{
+  awardedCount: number;
+  reserveAwardedCount: number;
+  revokedCount: number;
+  pointsPerMember: number;
+  reservePointsPerMember: number;
+  userDeltas: Record<string, number>;
+}> {
   const { data: formRow, error: formErr } = await supabase
     .from("formations")
     .select("id, event_id, guild_id, is_finalized, announced_message_id, announced_at")
@@ -340,7 +421,14 @@ export async function awardFormationRankPoints(params: {
     .maybeSingle();
 
   if (formErr || !formRow) {
-    return { awardedCount: 0, pointsPerMember: 0 };
+    return {
+      awardedCount: 0,
+      reserveAwardedCount: 0,
+      revokedCount: 0,
+      pointsPerMember: 0,
+      reservePointsPerMember: 0,
+      userDeltas: {},
+    };
   }
 
   const formation = formRow as {
@@ -360,90 +448,184 @@ export async function awardFormationRankPoints(params: {
     .maybeSingle();
 
   if (evErr || !eventRow) {
-    return { awardedCount: 0, pointsPerMember: 0 };
+    return {
+      awardedCount: 0,
+      reserveAwardedCount: 0,
+      revokedCount: 0,
+      pointsPerMember: 0,
+      reservePointsPerMember: 0,
+      userDeltas: {},
+    };
   }
 
   const ev = eventRow as { id: string; status: string; event_type: EventType };
   if (!isCountableFormation(formation, ev.status)) {
-    return { awardedCount: 0, pointsPerMember: 0 };
+    return {
+      awardedCount: 0,
+      reserveAwardedCount: 0,
+      revokedCount: 0,
+      pointsPerMember: 0,
+      reservePointsPerMember: 0,
+      userDeltas: {},
+    };
   }
 
   const effectiveEventType = ev.event_type ?? params.eventType;
-  const sourceType: RankPointSourceType =
-    effectiveEventType === "BANG_CHIEN" ? "BANG_CHIEN" : "SCRIM";
-  const pointsPerMember =
-    effectiveEventType === "BANG_CHIEN"
-      ? RANK_POINT_RULES.BANG_CHIEN_POINTS
-      : RANK_POINT_RULES.SCRIM_POINTS;
-
-  const { data: slotRows, error: slotErr } = await supabase
-    .from("formation_slots")
-    .select("discord_id")
-    .eq("formation_id", formation.id)
-    .gt("team_index", 0)
-    .not("discord_id", "is", null)
-    .eq("is_guest", false);
-
-  if (slotErr) {
-    throw new Error(`Không thể đọc formation_slots để cộng điểm rank: ${slotErr.message}`);
-  }
-
-  const uniqueMemberIds = Array.from(
-    new Set(
-      ((slotRows ?? []) as Array<{ discord_id: string | null }>)
-        .map((r) => r.discord_id)
-        .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
-    )
-  );
-
-  if (uniqueMemberIds.length === 0) {
-    return { awardedCount: 0, pointsPerMember };
-  }
-
   const seasonLabel = await getGuildRankSeasonLabel(params.guildId);
-  const logRows = uniqueMemberIds.map((discordId) => ({
-    guild_id: params.guildId,
-    discord_id: discordId,
-    season_label: seasonLabel,
-    source_type: sourceType,
-    source_key: formation.id,
-    points: pointsPerMember,
-  }));
 
-  const { data: insertedLogs, error: logErr } = await supabase
-    .from("member_rank_point_logs")
-    .upsert(logRows, {
-      onConflict: "guild_id,discord_id,season_label,source_type,source_key",
-      ignoreDuplicates: true,
-    })
-    .select("discord_id");
+  const [slotRes, signupRes, logRes] = await Promise.all([
+    supabase
+      .from("formation_slots")
+      .select("discord_id")
+      .eq("formation_id", formation.id)
+      .gt("team_index", 0)
+      .not("discord_id", "is", null)
+      .eq("is_guest", false),
+    supabase
+      .from("event_signups")
+      .select("discord_id")
+      .eq("event_id", formation.event_id)
+      .eq("guild_id", params.guildId)
+      .eq("status", "JOIN")
+      .eq("is_guest", false),
+    supabase
+      .from("member_rank_point_logs")
+      .select("discord_id, source_type, points")
+      .eq("guild_id", params.guildId)
+      .eq("season_label", seasonLabel)
+      .eq("source_key", formation.id)
+      .in("source_type", [...FORMATION_RANK_SOURCE_TYPES]),
+  ]);
 
-  if (logErr) {
-    throw new Error(`Không thể ghi log cộng điểm trận đấu: ${logErr.message}`);
+  if (slotRes.error) {
+    throw new Error(`Không thể đọc formation_slots để cộng điểm rank: ${slotRes.error.message}`);
+  }
+  if (signupRes.error) {
+    throw new Error(`Không thể đọc event_signups để cộng điểm dự bị: ${signupRes.error.message}`);
+  }
+  if (logRes.error) {
+    throw new Error(`Không thể đọc log điểm rank hiện tại: ${logRes.error.message}`);
   }
 
-  const newlyAwardedIds = ((insertedLogs ?? []) as Array<{ discord_id: string }>).map(
-    (r) => r.discord_id
-  );
-  if (newlyAwardedIds.length === 0) {
-    return { awardedCount: 0, pointsPerMember };
+  const mainDiscordIds = ((slotRes.data ?? []) as Array<{ discord_id: string | null }>)
+    .map((r) => r.discord_id)
+    .filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+
+  const reserveDiscordIds = ((signupRes.data ?? []) as Array<{ discord_id: string | null }>)
+    .map((r) => r.discord_id)
+    .filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+
+  const existingLogs = (logRes.data ?? []) as FormationRankLogInput[];
+
+  const plan = computeFormationRankSyncPlan({
+    eventType: effectiveEventType,
+    mainDiscordIds,
+    reserveDiscordIds,
+    existingLogs,
+  });
+
+  if (plan.actions.length === 0) {
+    return {
+      awardedCount: 0,
+      reserveAwardedCount: 0,
+      revokedCount: 0,
+      pointsPerMember: plan.mainPoints,
+      reservePointsPerMember: plan.reservePoints,
+      userDeltas: {},
+    };
   }
 
   const now = new Date();
   let awardedCount = 0;
-  for (const discordId of newlyAwardedIds) {
-    const added = await addPointsToMemberScore({
-      guildId: params.guildId,
-      discordId,
-      seasonLabel,
-      pointsToAdd: pointsPerMember,
-      now,
-      kind: "bonus",
-    });
-    if (added > 0) awardedCount += 1;
+  let reserveAwardedCount = 0;
+  let revokedCount = 0;
+  const userDeltas: Record<string, number> = {};
+
+  for (const action of plan.actions) {
+    if (action.hadExistingLogs) {
+      const { error: delErr } = await supabase
+        .from("member_rank_point_logs")
+        .delete()
+        .eq("guild_id", params.guildId)
+        .eq("discord_id", action.discordId)
+        .eq("season_label", seasonLabel)
+        .eq("source_key", formation.id)
+        .in("source_type", [...FORMATION_RANK_SOURCE_TYPES]);
+
+      if (delErr) {
+        throw new Error(`Không thể xóa log điểm cũ cho ${action.discordId}: ${delErr.message}`);
+      }
+    }
+
+    if (action.nextLog) {
+      const { error: insErr } = await supabase.from("member_rank_point_logs").insert({
+        guild_id: params.guildId,
+        discord_id: action.discordId,
+        season_label: seasonLabel,
+        source_type: action.nextLog.sourceType,
+        source_key: formation.id,
+        points: action.nextLog.points,
+      });
+
+      if (insErr) {
+        throw new Error(`Không thể ghi log điểm mới cho ${action.discordId}: ${insErr.message}`);
+      }
+    }
+
+    if (action.delta !== 0) {
+      const applied = await adjustMemberRankPoints({
+        guildId: params.guildId,
+        discordId: action.discordId,
+        seasonLabel,
+        deltaPoints: action.delta,
+        now,
+      });
+      userDeltas[action.discordId] = applied;
+      if (applied < 0) {
+        revokedCount += 1;
+      } else if (applied > 0) {
+        if (action.nextLog?.sourceType === plan.reserveSourceType) {
+          reserveAwardedCount += 1;
+        } else {
+          awardedCount += 1;
+        }
+      }
+    }
   }
 
-  return { awardedCount, pointsPerMember };
+  return {
+    awardedCount,
+    reserveAwardedCount,
+    revokedCount,
+    pointsPerMember: plan.mainPoints,
+    reservePointsPerMember: plan.reservePoints,
+    userDeltas,
+  };
+}
+
+/**
+ * Trừ thêm điểm phạt bùng kèo (nếu Leader chọn `phat_them > 0` trong `/vang-tran`).
+ * Trả về số điểm thực tế đã trừ (số dương).
+ */
+export async function applyAbsentPenaltyPoints(params: {
+  guildId: string;
+  discordId: string;
+  penaltyPoints: number;
+  now?: Date;
+}): Promise<number> {
+  const penalty = Math.floor(params.penaltyPoints);
+  if (penalty <= 0) return 0;
+
+  const seasonLabel = await getGuildRankSeasonLabel(params.guildId);
+  const appliedDelta = await adjustMemberRankPoints({
+    guildId: params.guildId,
+    discordId: params.discordId,
+    seasonLabel,
+    deltaPoints: -penalty,
+    now: params.now,
+  });
+
+  return Math.abs(appliedDelta);
 }
 
 /**
