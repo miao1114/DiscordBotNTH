@@ -1,4 +1,3 @@
-import crypto from "crypto";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -15,22 +14,20 @@ import { getGuildConfig } from "../services/eventService";
 import { invalidateGuildRankCache } from "../services/rankPointsService";
 import { isKpiAdminOrLeader } from "../utils/permissions";
 
-interface PendingResetSession {
-  guildId: string;
-  userId: string;
-  newSeason: string;
-  createdAt: number;
-}
-
 const RESET_SESSION_TTL_MS = 5 * 60 * 1000;
-const pendingResets = new Map<string, PendingResetSession>();
+const CONFIRM_PREFIX = "reset_mua_confirm:";
+const CANCEL_PREFIX = "reset_mua_cancel:";
+const SNOWFLAKE_REGEX = /^\d+$/;
 
-function pruneExpiredSessions(now: number = Date.now()): void {
-  for (const [token, session] of pendingResets.entries()) {
-    if (now - session.createdAt > RESET_SESSION_TTL_MS) {
-      pendingResets.delete(token);
-    }
-  }
+// Chỉ dùng để chống double-click cục bộ, không lưu state phiên làm việc trong RAM
+const consumedMessageIds = new Set<string>();
+
+function markMessageConsumed(messageId: string): void {
+  consumedMessageIds.add(messageId);
+  const timer = setTimeout(() => {
+    consumedMessageIds.delete(messageId);
+  }, RESET_SESSION_TTL_MS + 60_000);
+  timer.unref();
 }
 
 export const resetMuaCommand = new SlashCommandBuilder()
@@ -66,17 +63,6 @@ export async function handleResetMuaCommand(interaction: ChatInputCommandInterac
     return;
   }
 
-  const now = Date.now();
-  pruneExpiredSessions(now);
-
-  const token = crypto.randomBytes(8).toString("hex");
-  pendingResets.set(token, {
-    guildId,
-    userId: interaction.user.id,
-    newSeason,
-    createdAt: now,
-  });
-
   const currentPvpSeason = guildConfig?.pvp_season_label?.trim() || "S1";
   const currentRankSeason = guildConfig?.rank_season_label?.trim() || "S1";
 
@@ -101,12 +87,12 @@ export async function handleResetMuaCommand(interaction: ChatInputCommandInterac
 
   const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
-      .setCustomId(`reset_mua_confirm:${token}`)
+      .setCustomId(`${CONFIRM_PREFIX}${interaction.user.id}:${newSeason}`)
       .setLabel("Xác nhận Reset")
       .setEmoji("✅")
       .setStyle(ButtonStyle.Danger),
     new ButtonBuilder()
-      .setCustomId(`reset_mua_cancel:${token}`)
+      .setCustomId(`${CANCEL_PREFIX}${interaction.user.id}`)
       .setLabel("Hủy")
       .setEmoji("❌")
       .setStyle(ButtonStyle.Secondary)
@@ -119,29 +105,48 @@ export async function handleResetMuaCommand(interaction: ChatInputCommandInterac
 }
 
 export async function handleResetMuaButton(interaction: ButtonInteraction) {
+  if (!interaction.guildId) return;
+
   const customId = interaction.customId;
-  const isConfirm = customId.startsWith("reset_mua_confirm:");
-  const token = customId.slice(customId.indexOf(":") + 1);
+  const isConfirm = customId.startsWith(CONFIRM_PREFIX);
 
-  const now = Date.now();
-  pruneExpiredSessions(now);
+  let initiatorUserId = "";
+  let newSeason = "";
 
-  const session = pendingResets.get(token);
-  if (
-    !session ||
-    now - session.createdAt > RESET_SESSION_TTL_MS ||
-    session.guildId !== interaction.guildId
-  ) {
-    if (session) pendingResets.delete(token);
-    await interaction.update({
-      content: "⏳ Phiên xác nhận reset mùa đã hết hạn. Vui lòng chạy lại `/reset-mua`.",
-      embeds: [],
-      components: [],
-    });
-    return;
+  if (isConfirm) {
+    const rest = customId.slice(CONFIRM_PREFIX.length);
+    const sepIdx = rest.indexOf(":");
+    if (sepIdx <= 0) {
+      await interaction.update({
+        content: "⏳ Phiên xác nhận cũ không còn hợp lệ. Vui lòng chạy lại `/reset-mua`.",
+        embeds: [],
+        components: [],
+      });
+      return;
+    }
+    initiatorUserId = rest.slice(0, sepIdx);
+    newSeason = rest.slice(sepIdx + 1).trim();
+    if (!SNOWFLAKE_REGEX.test(initiatorUserId) || !newSeason) {
+      await interaction.update({
+        content: "⏳ Phiên xác nhận cũ không còn hợp lệ. Vui lòng chạy lại `/reset-mua`.",
+        embeds: [],
+        components: [],
+      });
+      return;
+    }
+  } else {
+    initiatorUserId = customId.slice(CANCEL_PREFIX.length);
+    if (!SNOWFLAKE_REGEX.test(initiatorUserId)) {
+      await interaction.update({
+        content: "⏳ Phiên xác nhận cũ không còn hợp lệ. Vui lòng chạy lại `/reset-mua`.",
+        embeds: [],
+        components: [],
+      });
+      return;
+    }
   }
 
-  if (session.userId !== interaction.user.id) {
+  if (initiatorUserId !== interaction.user.id) {
     await interaction.reply({
       content: "⛔ Chỉ người tạo yêu cầu reset mới được thao tác nút này.",
       flags: MessageFlags.Ephemeral,
@@ -149,8 +154,18 @@ export async function handleResetMuaButton(interaction: ButtonInteraction) {
     return;
   }
 
+  const elapsedMs = interaction.createdTimestamp - interaction.message.createdTimestamp;
+  if (elapsedMs > RESET_SESSION_TTL_MS) {
+    await interaction.update({
+      content:
+        "⏳ Phiên xác nhận reset mùa đã hết hạn (quá 5 phút). Vui lòng chạy lại `/reset-mua`.",
+      embeds: [],
+      components: [],
+    });
+    return;
+  }
+
   if (!isConfirm) {
-    pendingResets.delete(token);
     const cancelEmbed = new EmbedBuilder()
       .setColor(0x64748b)
       .setTitle("❌ Đã hủy Reset Mùa")
@@ -162,11 +177,15 @@ export async function handleResetMuaButton(interaction: ButtonInteraction) {
     return;
   }
 
-  const guildId = session.guildId;
+  if (consumedMessageIds.has(interaction.message.id)) {
+    await interaction.deferUpdate();
+    return;
+  }
+
+  const guildId = interaction.guildId;
   const guildConfig = await getGuildConfig(guildId);
   const member = interaction.member as Parameters<typeof isKpiAdminOrLeader>[0];
   if (!isKpiAdminOrLeader(member, guildConfig)) {
-    pendingResets.delete(token);
     await interaction.update({
       content:
         "⛔ Bạn không còn quyền Admin/Leader để thực hiện reset mùa giải. Yêu cầu đã bị hủy.",
@@ -176,8 +195,8 @@ export async function handleResetMuaButton(interaction: ButtonInteraction) {
     return;
   }
 
-  // Xóa phiên ngay để chống double-click
-  pendingResets.delete(token);
+  // Đánh dấu ngay để chống double-click cục bộ
+  markMessageConsumed(interaction.message.id);
   await interaction.deferUpdate();
 
   const nowIso = new Date().toISOString();
@@ -207,7 +226,7 @@ export async function handleResetMuaButton(interaction: ButtonInteraction) {
       current_rank_tier: 1,
       daily_msg_points: 0,
       daily_voice_points: 0,
-      season_label: session.newSeason,
+      season_label: newSeason,
       updated_at: nowIso,
     })
     .eq("guild_id", guildId)
@@ -228,8 +247,8 @@ export async function handleResetMuaButton(interaction: ButtonInteraction) {
   const { error: guildErr } = await supabase
     .from("guilds")
     .update({
-      pvp_season_label: session.newSeason,
-      rank_season_label: session.newSeason,
+      pvp_season_label: newSeason,
+      rank_season_label: newSeason,
       updated_at: nowIso,
     })
     .eq("guild_id", guildId);
@@ -245,20 +264,20 @@ export async function handleResetMuaButton(interaction: ButtonInteraction) {
     return;
   }
 
-  invalidateGuildRankCache(guildId, session.newSeason);
+  invalidateGuildRankCache(guildId, newSeason);
 
   const deletedKpiCount = (deletedKpiRows ?? []).length;
   const resetRankCount = (resetRankRows ?? []).length;
 
   const doneEmbed = new EmbedBuilder()
     .setColor(0x10b981)
-    .setTitle(`✅ Đã chuyển sang Mùa Giải Mới: ${session.newSeason}`)
+    .setTitle(`✅ Đã chuyển sang Mùa Giải Mới: ${newSeason}`)
     .setDescription(
       [
         `• **KPI PvP:** Đã xóa sạch **${deletedKpiCount}** hồ sơ cũ (BXH \`/toppvp\` và \`/bang-vang\` đã trống sẵn sàng cho mùa mới).`,
         `• **Rank Bang Hội:** Đã reset điểm của **${resetRankCount}** thành viên về **0 điểm** (**Thanh Đồng** — bậc 1, cap chat/voice ngày về \`0\`).`,
         "• **Kỷ lục được giữ nguyên:** **Rank cao nhất từng đạt** (`peak_rank_tier`) trên `/pnth` vẫn được bảo toàn.",
-        `• **Nhãn mùa giải:** Đã cập nhật cả KPI PvP & Rank Bang Hội thành **${session.newSeason}**.`,
+        `• **Nhãn mùa giải:** Đã cập nhật cả KPI PvP & Rank Bang Hội thành **${newSeason}**.`,
         "",
         "Thành viên có thể bắt đầu nộp điểm mùa mới bằng `/nop-kpi`.",
       ].join("\n")
