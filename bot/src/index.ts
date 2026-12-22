@@ -24,6 +24,7 @@ import { handleTaoScrimCommand } from "./commands/tao-scrim";
 import { handleTuyenScrimCommand } from "./commands/tuyen-scrim";
 import { handleMoBangChienCommand } from "./commands/mo-bang-chien";
 import { handleChotBaoDanhCommand } from "./commands/chot-bao-danh";
+import { handleChotDuDoanCommand } from "./commands/chot-du-doan";
 import { handleNhacBaoDanhCommand } from "./commands/nhac-bao-danh";
 import { handleDemoDongNguoiCommand } from "./commands/demo-dong-nguoi";
 import {
@@ -38,6 +39,10 @@ import {
   handleGuestNameModalSubmit,
   handleGuestReleaseButton,
 } from "./handlers/guestInteractions";
+import {
+  handlePredictionModalSubmit,
+  handlePredictionOpenButton,
+} from "./handlers/predictionInteractions";
 import { registerDailyRankJob } from "./jobs/dailyRankUpdate";
 import { registerWeeklyJobs } from "./jobs/weeklyBangChien";
 import {
@@ -143,6 +148,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
           return await handleMoBangChienCommand(interaction);
         case "chot-bao-danh":
           return await handleChotBaoDanhCommand(interaction);
+        case "chot-du-doan":
+          return await handleChotDuDoanCommand(interaction);
         case "nhac-bao-danh":
           return await handleNhacBaoDanhCommand(interaction);
         case "demo-dong-nguoi":
@@ -185,6 +192,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (id.startsWith("guest_release:")) {
         return await handleGuestReleaseButton(interaction);
       }
+      if (id.startsWith("pred_open_")) {
+        return await handlePredictionOpenButton(interaction);
+      }
     } else if (interaction.isStringSelectMenu()) {
       const id = interaction.customId;
       if (id === "profile_select_sect" || id.startsWith("profile_select_sect:")) {
@@ -206,6 +216,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
       }
       if (id.startsWith("guest_modal_name:")) {
         return await handleGuestNameModalSubmit(interaction);
+      }
+      if (id.startsWith("pred_modal_")) {
+        return await handlePredictionModalSubmit(interaction);
       }
     }
   } catch (err) {

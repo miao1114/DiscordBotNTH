@@ -16,6 +16,49 @@ export async function handleEventAutocomplete(interaction: AutocompleteInteracti
 
   const query = focused.value.trim().toLowerCase();
 
+  if (interaction.commandName === "chot-du-doan") {
+    const { data: predictions, error: predErr } = await supabase
+      .from("match_predictions")
+      .select("id, event_id, status, question_text, reward_points")
+      .eq("guild_id", interaction.guildId)
+      .in("status", ["OPEN", "LOCKED"])
+      .order("created_at", { ascending: false })
+      .limit(25);
+
+    if (predErr || !predictions || predictions.length === 0) {
+      await interaction.respond([]);
+      return;
+    }
+
+    const eventIds = Array.from(
+      new Set(predictions.map((p) => p.event_id as string))
+    );
+    const { data: evRows } = await supabase
+      .from("events")
+      .select("id, title")
+      .in("id", eventIds);
+
+    const titleByEventId = new Map<string, string>();
+    for (const ev of (evRows ?? []) as Array<{ id: string; title: string }>) {
+      titleByEventId.set(ev.id, ev.title);
+    }
+
+    const choices = predictions
+      .map((p) => {
+        const title = titleByEventId.get(p.event_id as string) ?? "Sự kiện";
+        const label = `[${p.status}] ${title} — ${p.question_text}`.slice(0, 100);
+        return {
+          name: label,
+          value: p.id as string,
+        };
+      })
+      .filter((c) => !query || c.name.toLowerCase().includes(query))
+      .slice(0, 25);
+
+    await interaction.respond(choices);
+    return;
+  }
+
   let dbQuery = supabase
     .from("events")
     .select("id, title, event_type, start_time")

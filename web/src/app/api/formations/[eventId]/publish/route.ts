@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { buildFormationAnnouncePayload } from "@shared/formationMention";
 import { getDiscordBotToken, verifyLeaderAccessForGuild } from "@/lib/discordAuth";
 import { saveFormationDraft } from "@/lib/formationPersist";
+import { createAndPostMatchPredictionOnWeb } from "@/lib/matchPredictionServer";
 import { getSessionFromCookies } from "@/lib/session";
 import { awardFormationRankPointsOnWeb } from "@/lib/rankPointsServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -263,6 +264,30 @@ export async function POST(
     warning = warning
       ? `${warning} | Cộng điểm Rank Bang Hội gặp cảnh báo.`
       : "Đã gửi ảnh Discord thành công nhưng cộng điểm Rank Bang Hội gặp cảnh báo.";
+  }
+
+  try {
+    const predRes = await createAndPostMatchPredictionOnWeb({
+      guildId: access.guild.guild_id,
+      eventId,
+      eventTitle: event.title as string,
+      eventType: event.event_type as "BANG_CHIEN" | "SCRIM",
+      eventStatus: "PUBLISHED",
+      startTimeIso: event.start_time as string,
+      channelId: discordJson.channel_id ?? announceChannelId,
+      botToken,
+    });
+    if (!predRes.created && predRes.error) {
+      console.error("[Publish] Cảnh báo mini-game dự đoán vui:", predRes.error);
+      warning = warning
+        ? `${warning} | Đăng mini-game dự đoán vui gặp cảnh báo.`
+        : "Đã gửi ảnh Discord thành công nhưng đăng mini-game dự đoán vui gặp cảnh báo.";
+    }
+  } catch (err) {
+    console.error("[Publish] Cảnh báo mini-game dự đoán vui:", err);
+    warning = warning
+      ? `${warning} | Đăng mini-game dự đoán vui gặp cảnh báo.`
+      : "Đã gửi ảnh Discord thành công nhưng đăng mini-game dự đoán vui gặp cảnh báo.";
   }
 
   const messageUrl = `https://discord.com/channels/${access.guild.guild_id}/${

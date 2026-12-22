@@ -4,6 +4,7 @@ import { env } from "../config/env";
 import { TEAM_RULES } from "../config/sects";
 import { supabase } from "../config/supabase";
 import { createAndPostEvent, lockEvent } from "../services/eventService";
+import { lockExpiredPredictions } from "../services/predictionService";
 import { EventRecord, GuildConfig } from "../types/db";
 import { getNextSaturdayBangChienTimes } from "../utils/datetime";
 
@@ -129,6 +130,7 @@ async function runSaturdayAutoLock(client: Client) {
 }
 
 let isLockSweepRunning = false;
+let isPredictionLockSweepRunning = false;
 
 async function runAutoLockExpiredEvents(client: Client) {
   if (isLockSweepRunning) return;
@@ -154,11 +156,29 @@ async function runAutoLockExpiredEvents(client: Client) {
   }
 }
 
+async function runAutoLockExpiredPredictions(client: Client) {
+  if (isPredictionLockSweepRunning) return;
+  isPredictionLockSweepRunning = true;
+  try {
+    const lockedCount = await lockExpiredPredictions(client);
+    if (lockedCount > 0) {
+      console.log(`[Cron] Đã tự động khóa ${lockedCount} phiên dự đoán vui.`);
+    }
+  } catch (err) {
+    console.error(
+      "[Cron] Lỗi quét khóa phiên dự đoán vui:",
+      err instanceof Error ? err.message : err
+    );
+  } finally {
+    isPredictionLockSweepRunning = false;
+  }
+}
+
 /**
  * Lịch tự động Bang Chiến hàng tuần:
  * - 20:00 Thứ 4 (Asia/Ho_Chi_Minh): Tự động đăng bảng báo danh cho trận 20:00 Thứ 7.
  * - 17:00 Thứ 7 (Asia/Ho_Chi_Minh): Chốt sổ báo danh & gửi tổng kết cho Leader.
- * - Mỗi phút: Chốt các sự kiện (Scrim/Bang Chiến) đã quá `lock_time`.
+ * - Mỗi phút: Chốt các sự kiện (Scrim/Bang Chiến) đã quá `lock_time` và khóa mini-game dự đoán vui đã quá `lock_at`.
  */
 export function registerWeeklyJobs(client: Client) {
   cron.schedule(
@@ -181,6 +201,7 @@ export function registerWeeklyJobs(client: Client) {
     "* * * * *",
     () => {
       void runAutoLockExpiredEvents(client);
+      void runAutoLockExpiredPredictions(client);
     },
     { timezone: env.TIMEZONE }
   );

@@ -177,3 +177,11 @@ export interface MemberRankScoreRecord {
   last_msg_at: string | null;
   updated_at: string;
 }
+
+export type {
+  MatchPredictionEntryRecord,
+  MatchPredictionRecord,
+  PredictionQuestionType,
+  PredictionStatus,
+  PredictionTargetRank,
+} from "../../../shared/matchPredictions";

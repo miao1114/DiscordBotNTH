@@ -608,6 +608,58 @@ export async function awardKpiApprovalRankPoints(
 }
 
 /**
+ * Cộng điểm thưởng mini-game Dự đoán vui (+100 Bang Chiến / +50 Scrim)
+ * trực tiếp vào `member_rank_scores.season_points` (tự upsert nếu chưa có dòng).
+ * Việc chống cộng đúp được đảm bảo ở tầng trạng thái `match_predictions.status`
+ * (chỉ chuyển sang `RESOLVED` một lần nguyên tử trước khi gọi hàm này).
+ */
+export async function awardPredictionRankPoints(params: {
+  guildId: string;
+  discordIds: string[];
+  pointsPerWinner: number;
+  now?: Date;
+}): Promise<{ awardedIds: string[]; failedIds: string[] }> {
+  const uniqueIds = Array.from(
+    new Set(
+      params.discordIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    )
+  );
+
+  if (uniqueIds.length === 0 || params.pointsPerWinner <= 0) {
+    return { awardedIds: [], failedIds: [] };
+  }
+
+  const seasonLabel = await getGuildRankSeasonLabel(params.guildId);
+  const now = params.now ?? new Date();
+  const awardedIds: string[] = [];
+  const failedIds: string[] = [];
+
+  for (const discordId of uniqueIds) {
+    try {
+      const added = await addPointsToMemberScore({
+        guildId: params.guildId,
+        discordId,
+        seasonLabel,
+        pointsToAdd: params.pointsPerWinner,
+        now,
+        kind: "bonus",
+      });
+      if (added > 0) {
+        awardedIds.push(discordId);
+      }
+    } catch (err) {
+      console.error(
+        `[RankPoints] Lỗi cộng điểm dự đoán cho ${discordId}:`,
+        err instanceof Error ? err.message : err
+      );
+      failedIds.push(discordId);
+    }
+  }
+
+  return { awardedIds, failedIds };
+}
+
+/**
  * Tải toàn bộ bảng xếp hạng `member_rank_scores` của 1 guild (có phân trang).
  */
 export async function loadGuildRankLeaderboard(

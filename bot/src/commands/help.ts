@@ -44,6 +44,7 @@ export async function handleHelpCommand(interaction: ChatInputCommandInteraction
           "• `/mo-bang-chien` — Mở bảng báo danh Bang Chiến tuần.",
           "• `/nhac-bao-danh` — Kiểm tra và nhắc những thành viên chưa báo danh.",
           "• `/chot-bao-danh` — Chốt sổ báo danh sớm bằng tay.",
+          "• `/chot-du-doan` — Chốt kết quả mini-game dự đoán vui và cộng điểm Rank Bang Hội.",
         ].join("\n"),
         inline: false,
       },

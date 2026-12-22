@@ -2,6 +2,7 @@ import { AttachmentBuilder, Client } from "discord.js";
 import { buildFormationAnnouncePayload } from "../../../shared/formationMention";
 import { supabase } from "../config/supabase";
 import { getEventById, getGuildConfig } from "../services/eventService";
+import { createAndPostMatchPrediction } from "../services/predictionService";
 import { awardFormationRankPoints } from "../services/rankPointsService";
 import { recomputeGuildPlayerSynergy } from "../services/synergyService";
 
@@ -262,6 +263,27 @@ export async function announceFormationByEventId(
         "Đã gửi ảnh Discord thành công nhưng cộng điểm Rank Bang Hội gặp cảnh báo."
       );
     }
+  }
+
+  try {
+    const predRes = await createAndPostMatchPrediction(client, {
+      event,
+      channelId: sendResult.channelId,
+    });
+    if (!predRes.created && predRes.error) {
+      console.error("[FormationAnnounce] Cảnh báo mini-game dự đoán vui:", predRes.error);
+      warning = appendWarning(
+        warning,
+        "Đã gửi ảnh Discord thành công nhưng đăng mini-game dự đoán vui gặp cảnh báo."
+      );
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    console.error("[FormationAnnounce] Cảnh báo mini-game dự đoán vui:", msg);
+    warning = appendWarning(
+      warning,
+      "Đã gửi ảnh Discord thành công nhưng đăng mini-game dự đoán vui gặp cảnh báo."
+    );
   }
 
   return {

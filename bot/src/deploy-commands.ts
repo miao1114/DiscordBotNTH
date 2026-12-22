@@ -2,6 +2,7 @@ import { REST, Routes } from "discord.js";
 import { env } from "./config/env";
 import { bangVangCommand } from "./commands/bang-vang";
 import { chotBaoDanhCommand } from "./commands/chot-bao-danh";
+import { chotDuDoanCommand } from "./commands/chot-du-doan";
 import { chucVuCommand } from "./commands/chuc-vu";
 import { demoDongNguoiCommand } from "./commands/demo-dong-nguoi";
 import { guiBangHosoCommand } from "./commands/gui-bang-hoso";
@@ -32,6 +33,7 @@ const commands = [
   tuyenScrimCommand.toJSON(),
   moBangChienCommand.toJSON(),
   chotBaoDanhCommand.toJSON(),
+  chotDuDoanCommand.toJSON(),
   nhacBaoDanhCommand.toJSON(),
   demoDongNguoiCommand.toJSON(),
 ];
