@@ -223,7 +223,8 @@ export async function lockEvent(
           event,
           signups,
           options?.reason ?? "Đã đến giờ chốt sổ",
-          env.WEB_DASHBOARD_URL
+          env.WEB_DASHBOARD_URL,
+          Boolean(guildConfig.guest_channel_id)
         );
         await leaderChannel.send({ embeds: [summaryEmbed] }).catch((err) => {
           console.error("[EventService] Lỗi gửi tổng kết về kênh Leader:", err);

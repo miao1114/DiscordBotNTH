@@ -80,7 +80,6 @@ export function createDemoBuilderPayload(): EventBuilderPayload {
         preferred_to_van_skill: preferredSkill,
         luu_phong_count: preferredSkill === "LUU_PHONG" ? 4 : 0,
         truong_ca_count: preferredSkill === "TRUONG_CA_DIEP_VU" ? 4 : 0,
-        has_mic: idx % 3 === 0,
       });
 
       idx += 1;
@@ -159,6 +158,7 @@ export function createDemoBuilderPayload(): EventBuilderPayload {
       guild_id: "demo-guild",
       guild_name: "Đông Phương Hoa Vũ (Demo)",
       hasAnnounceChannel: true,
+      hasGuestChannel: true,
       hasBcRole: true,
       hasLeaderRole: true,
     },
@@ -179,13 +179,25 @@ export function createDemoBuilderPayload(): EventBuilderPayload {
       {
         id: "demo-tpl-scrim",
         guild_id: "demo-guild",
-        name: "Scrim nhanh 6 Team (36 người)",
+        name: "Scrim 10 Team chuẩn (2 Trụ · 60 người)",
         event_type: "SCRIM",
-        layout_config: createQuickScrimLayout(6),
+        layout_config: createQuickScrimLayout(),
         is_default: false,
         updated_at: new Date(now).toISOString(),
       },
     ],
+    staticGroups: [
+      {
+        id: "demo-sg-1",
+        guild_id: "demo-guild",
+        group_name: "Tổ đội Def Mid",
+        preferred_role: "DEF_MID",
+        is_active: true,
+        member_discord_ids: ["900001", "900022", "900027", "900035"],
+      },
+    ],
+    recommendedLayout: defaultLayout,
+    activeRecruitment: null,
     historyFormations,
     historySlots,
   };
@@ -201,7 +213,6 @@ export function createDemoFilledSlots(
   layout: FormationDivisionConfig[]
 ): PlacedSlotState[] {
   const joins = payload.signups.filter((s) => s.status === "JOIN");
-  const profileMap = new Map(payload.profiles.map((p) => [p.discord_id, p]));
   const used = new Set<string>();
 
   const takePlayer = (predicate: (s: EventSignupDto) => boolean): EventSignupDto | null => {
@@ -224,7 +235,6 @@ export function createDemoFilledSlots(
       const tv2 = takePlayer((s) => s.sect_code === "TO_VAN");
 
       if (tv1) {
-        const prof = profileMap.get(tv1.discord_id);
         placed.push({
           divisionIndex: division.divisionIndex,
           teamIndex: team.teamIndex,
@@ -235,12 +245,10 @@ export function createDemoFilledSlots(
           isGuest: tv1.is_guest,
           assignedSkill: "Lưu Phong",
           isTeamLead: false,
-          hasMic: Boolean(prof?.has_mic),
         });
       }
 
       if (tv2) {
-        const prof = profileMap.get(tv2.discord_id);
         placed.push({
           divisionIndex: division.divisionIndex,
           teamIndex: team.teamIndex,
@@ -251,7 +259,6 @@ export function createDemoFilledSlots(
           isGuest: tv2.is_guest,
           assignedSkill: "Trường Ca / Điệp Vũ",
           isTeamLead: false,
-          hasMic: Boolean(prof?.has_mic),
         });
       }
 
@@ -260,7 +267,6 @@ export function createDemoFilledSlots(
         const tank = takePlayer((s) => s.sect_code === "THIET_Y");
         if (tank) {
           divHasTank = true;
-          const prof = profileMap.get(tank.discord_id);
           placed.push({
             divisionIndex: division.divisionIndex,
             teamIndex: team.teamIndex,
@@ -271,7 +277,6 @@ export function createDemoFilledSlots(
             isGuest: tank.is_guest,
             assignedSkill: null,
             isTeamLead: true,
-            hasMic: true || Boolean(prof?.has_mic),
           });
         }
       }
@@ -298,7 +303,6 @@ export function createDemoFilledSlots(
         if (candidate.sect_code === "TOAI_MONG") hasToaiMong = true;
         if (candidate.sect_code === "LONG_NGAM") hasLongNgam = true;
 
-        const prof = profileMap.get(candidate.discord_id);
         const makeLead = !hasLead;
         if (makeLead) hasLead = true;
 
@@ -312,7 +316,6 @@ export function createDemoFilledSlots(
           isGuest: candidate.is_guest,
           assignedSkill: null,
           isTeamLead: makeLead,
-          hasMic: Boolean(prof?.has_mic),
         });
       }
     }

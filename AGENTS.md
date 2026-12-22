@@ -59,7 +59,7 @@
 - **Giai đoạn 2 (Web Dashboard + Chiến thuật Đoàn + Xuất ảnh về Discord)**:
   - Discord OAuth2 + kiểm tra Role Leader (hoặc `Administrator`/`ManageGuild`/chủ server).
   - **Chiến thuật Đoàn (`formation_templates` & `division_key`)**: 5 Đoàn mặc định (`DEF_TOP`, `DEF_MID`, `DEF_BOT`, `TRU`, `FLEX`) + Đoàn tự thêm của Leader (`CUSTOM_*`), cấu hình số Team, DPS Bắt buộc / Ưu tiên, lưu & tái sử dụng theo bang.
-  - Màn hình kéo thả (PC) + Tap-to-Swap (Mobile), gắn Skill Tố Vấn & Tag `(Lead)` `(mic)`, tách 60 suất chính / cột Dự bị (`shared/rosterPriority.ts`).
+  - Màn hình kéo thả (PC) + Tap-to-Swap (Mobile), gắn Skill Tố Vấn & Tag `(Lead)` (không dùng nhãn/nút mic), tách 60 suất chính / cột Dự bị (`shared/rosterPriority.ts`).
   - Xuất ảnh PNG bảng đội hình độ nét cao (có cột `DỰ BỊ` riêng) và gửi trực tiếp về Discord theo **Phương án A** (Web gọi Discord REST API hoặc Bot gọi `bot/src/utils/formationAnnounce.ts`), dùng chung `shared/formationMention.ts` để **chỉ tag duy nhất** Role bang chúng `guilds.bc_role_id` (`allowed_mentions: { parse: [], roles: [bcRoleId] }`, tuyệt đối không `@everyone`/`@here`/tag cá nhân). Chỉ cập nhật `is_finalized = true`, `announced_*`, `events.status = 'PUBLISHED'` và recompute `player_synergy` **SAU KHI** Discord API xác nhận HTTP 2xx kèm `message.id`.
 - **Giai đoạn 3 (Auto-Solver + Static Groups + Học Synergy)**:
   - Thuật toán tự xếp đội hình thỏa mãn toàn bộ luật cứng + Chiến thuật Đoàn + tự gán Skill Tố Vấn theo **thứ tự ưu tiên bắt buộc**: `(1) Người quen đi Đoàn đó (division_key) > (2) Nhóm cố định Leader chọn (static_groups) > (3) Người quen hay đi cùng nhau theo lịch sử (player_synergy)`.

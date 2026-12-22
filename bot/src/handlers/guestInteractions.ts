@@ -82,9 +82,13 @@ export async function handleGuestClaimButton(interaction: ButtonInteraction) {
     return;
   }
 
-  if (recruitment.status !== "OPEN" || event.status !== "OPEN") {
+  if (
+    recruitment.status !== "OPEN" ||
+    event.status === "PUBLISHED" ||
+    event.status === "ARCHIVED"
+  ) {
     await interaction.reply({
-      content: "🔒 Bảng tuyển Scrim hoặc sự kiện này đã đóng/chốt sổ.",
+      content: "🔒 Bảng tuyển Scrim này đã đóng hoặc sự kiện đã kết thúc.",
       flags: MessageFlags.Ephemeral,
     });
     return;

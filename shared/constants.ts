@@ -126,3 +126,17 @@ export const TEAM_RULES = {
   MAX_TOAI_MONG_PER_TEAM: 1,
   MAX_LONG_NGAM_PER_TEAM: 1,
 } as const;
+
+export type GuestSlotKey = SectCode | "ANY_DPS";
+
+export const GUEST_SLOT_ORDER: readonly GuestSlotKey[] = [
+  "TO_VAN",
+  "THIET_Y",
+  "HUYET_HA",
+  "CUU_LINH",
+  "THAN_TUONG",
+  "HUYEN_CO",
+  "TOAI_MONG",
+  "LONG_NGAM",
+  "ANY_DPS",
+] as const;

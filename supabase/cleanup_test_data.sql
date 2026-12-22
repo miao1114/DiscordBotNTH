@@ -27,7 +27,7 @@ UNION ALL SELECT 'player_synergy', COUNT(*) FROM player_synergy;
 -- ============================================================================
 BEGIN;
 
-DELETE FROM formation_slots;
+DELETE FROM formation_slots;    
 DELETE FROM formations;
 DELETE FROM player_synergy;
 DELETE FROM guest_recruitment_claims;

@@ -19,11 +19,12 @@ export async function handleEventAutocomplete(interaction: AutocompleteInteracti
   let dbQuery = supabase
     .from("events")
     .select("id, title, event_type, start_time")
-    .eq("guild_id", interaction.guildId)
-    .eq("status", "OPEN");
+    .eq("guild_id", interaction.guildId);
 
   if (interaction.commandName === "tuyen-scrim") {
-    dbQuery = dbQuery.eq("event_type", "SCRIM");
+    dbQuery = dbQuery.eq("event_type", "SCRIM").in("status", ["OPEN", "LOCKED"]);
+  } else {
+    dbQuery = dbQuery.eq("status", "OPEN");
   }
 
   const { data: events, error } = await dbQuery

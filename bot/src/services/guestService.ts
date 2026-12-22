@@ -67,7 +67,10 @@ async function performGuestBoardEdit(client: Client, recruitmentId: string): Pro
   const message = await channel.messages.fetch(recruitment.message_id).catch(() => null);
   if (!message) return;
 
-  const isClosed = recruitment.status !== "OPEN" || event.status !== "OPEN";
+  const isClosed =
+    recruitment.status !== "OPEN" ||
+    event.status === "PUBLISHED" ||
+    event.status === "ARCHIVED";
   const embed = buildGuestRecruitmentEmbed(recruitment, event, slots, claims);
   const components = buildGuestRecruitmentComponents(recruitment.id, slots, isClosed);
 

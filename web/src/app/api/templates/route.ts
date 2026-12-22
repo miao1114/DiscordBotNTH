@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { parseLayoutConfig } from "@shared/divisionConfig";
+import { REQUIRED_TEAM_COUNT, parseLayoutConfig } from "@shared/divisionConfig";
 import { verifyLeaderAccessForGuild } from "@/lib/discordAuth";
 import { getSessionFromCookies } from "@/lib/session";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -72,6 +72,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const totalTeams = layoutConfig.reduce((sum, d) => sum + d.teams.length, 0);
+  if (isDefault && totalTeams !== REQUIRED_TEAM_COUNT) {
+    return NextResponse.json(
+      {
+        error: `Mẫu mặc định bắt buộc phải đủ ${REQUIRED_TEAM_COUNT} team (60 người) — hiện có ${totalTeams}/10 team.`,
+      },
+      { status: 400 }
+    );
+  }
+
   const access = await verifyLeaderAccessForGuild(guildId, session.discordId);
   if (!access.ok) {
     return NextResponse.json(
@@ -86,6 +96,7 @@ export async function POST(req: NextRequest) {
       .from("formation_templates")
       .update({ is_default: false })
       .eq("guild_id", guildId)
+      .eq("event_type", eventType)
       .eq("is_default", true);
   }
 

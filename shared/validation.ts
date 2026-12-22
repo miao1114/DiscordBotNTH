@@ -1,8 +1,13 @@
 import { SECTS, SectCode, TEAM_RULES, ToVanSkillType } from "./constants";
-import { DpsRuleItem, FormationDivisionConfig } from "./divisionConfig";
+import {
+  DpsRuleItem,
+  FormationDivisionConfig,
+  REQUIRED_TEAM_COUNT,
+  getDivisionMode,
+} from "./divisionConfig";
 
 export type ValidationLevel = "error" | "warning";
-export type ValidationScope = "TEAM" | "DIVISION";
+export type ValidationScope = "TEAM" | "DIVISION" | "FORMATION";
 
 export interface FormationValidationIssue {
   level: ValidationLevel;
@@ -45,16 +50,38 @@ function formatDpsRuleTarget(rule: DpsRuleItem, level: ValidationLevel): string 
   return `${kind} tối thiểu ${rule.count} ${sectName}`;
 }
 
+const COMBAT_EXTRA_DPS_CHECK: readonly SectCode[] = [
+  "CUU_LINH",
+  "THAN_TUONG",
+  "HUYET_HA",
+  "HUYEN_CO",
+];
+
 /**
  * Kiểm tra toàn bộ luật cứng & khuyến nghị chiến thuật trên bố cục 1-based.
- * - `error`: Vi phạm luật cứng hoặc DPS bắt buộc.
- * - `warning`: Team chưa đủ 6 người, thiếu/trùng skill Tố Vấn, hoặc chưa đạt DPS ưu tiên.
+ * - Bắt buộc tổng team hoạt động === 10 (60 người) cho cả Bang Chiến & Scrim.
+ * - Bỏ qua các đoàn có 0 team (VD: Flex (0) khi chọn 4 Trụ).
+ * - Phân tách luật `TOWER` (miễn trùng Huyền Cơ, miễn Cửu Linh mặc định) và `COMBAT`
+ *   (chống trùng cả 6 phái DPS trong cùng 1 team, Cửu Linh cấp đoàn/team, Sát thủ cấp đoàn).
  */
 export function validateFormation(
   layout: readonly FormationDivisionConfig[],
   slots: readonly FormationSlotInput[]
 ): FormationValidationIssue[] {
   const issues: FormationValidationIssue[] = [];
+
+  const activeTeams = layout.reduce((sum, d) => sum + d.teams.length, 0);
+  if (activeTeams !== REQUIRED_TEAM_COUNT) {
+    issues.push({
+      level: "error",
+      scope: "FORMATION",
+      divisionIndex: 0,
+      code: "FORMATION_TEAM_COUNT_INVALID",
+      message: `Đội hình Bang Chiến & Scrim bắt buộc đủ ${REQUIRED_TEAM_COUNT} team (${
+        REQUIRED_TEAM_COUNT * TEAM_RULES.TEAM_SIZE
+      } người) — hiện có ${activeTeams}/${REQUIRED_TEAM_COUNT} team.`,
+    });
+  }
 
   const activeSlots = slots.filter(
     (s) =>
@@ -66,6 +93,11 @@ export function validateFormation(
   );
 
   for (const division of layout) {
+    if (division.teams.length === 0) {
+      continue;
+    }
+
+    const mode = getDivisionMode(division);
     const teamIndices = new Set(division.teams.map((t) => t.teamIndex));
     const divSlots = activeSlots.filter(
       (s) => s.divisionIndex === division.divisionIndex && teamIndices.has(s.teamIndex)
@@ -92,8 +124,10 @@ export function validateFormation(
     }
 
     // 2. DPS Bắt buộc & Ưu tiên phạm vi Cả Đoàn
+    let hasCustomDivClReq = false;
     for (const rule of division.requiredDps) {
       if (rule.scope !== "PER_DIVISION") continue;
+      if (rule.sectCode === "CUU_LINH") hasCustomDivClReq = true;
       const count = divSlots.filter((s) => s.sectCode === rule.sectCode).length;
       if (count < rule.count) {
         issues.push({
@@ -116,6 +150,45 @@ export function validateFormation(
           divisionIndex: division.divisionIndex,
           code: "DIVISION_PREFERRED_DPS",
           message: `${division.name}: ${formatDpsRuleTarget(rule, "warning")} (hiện có ${count}/${rule.count}).`,
+        });
+      }
+    }
+
+    // Luật mặc định cấp Đoàn cho COMBAT: Cửu Linh & Sát thủ cấp đoàn
+    if (mode === "COMBAT") {
+      if (!hasCustomDivClReq) {
+        const divClCount = divSlots.filter((s) => s.sectCode === "CUU_LINH").length;
+        if (divClCount === 0) {
+          issues.push({
+            level: "error",
+            scope: "DIVISION",
+            divisionIndex: division.divisionIndex,
+            code: "COMBAT_DIVISION_MISSING_CUU_LINH",
+            message: `${division.name}: Đoàn Đánh bắt buộc có ít nhất 1 Cửu Linh.`,
+          });
+        }
+      }
+
+      const tmCount = divSlots.filter((s) => s.sectCode === "TOAI_MONG").length;
+      const overflowAssassinCount = divSlots.filter(
+        (s) => s.sectCode === "LONG_NGAM" || s.sectCode === "HUYEN_CO"
+      ).length;
+
+      if (tmCount + overflowAssassinCount === 0) {
+        issues.push({
+          level: "warning",
+          scope: "DIVISION",
+          divisionIndex: division.divisionIndex,
+          code: "COMBAT_DIVISION_MISSING_ASSASSIN",
+          message: `${division.name}: Đoàn Đánh chưa có Sát thủ nào (nên có ít nhất 1 Toái Mộng hoặc Long Ngâm / Huyền Cơ).`,
+        });
+      } else if (tmCount === 0 && overflowAssassinCount > 0) {
+        issues.push({
+          level: "warning",
+          scope: "DIVISION",
+          divisionIndex: division.divisionIndex,
+          code: "COMBAT_DIVISION_NO_TOAI_MONG",
+          message: `${division.name}: Chưa có Toái Mộng (đang dùng ${overflowAssassinCount} Long Ngâm / Huyền Cơ thay thế).`,
         });
       }
     }
@@ -204,6 +277,23 @@ export function validateFormation(
         });
       }
 
+      // Chống trùng cả 6 phái DPS ở COMBAT (miễn trừ Huyền Cơ & Cửu Linh mặc định ở TOWER)
+      if (mode === "COMBAT") {
+        for (const dpsCode of COMBAT_EXTRA_DPS_CHECK) {
+          const cnt = teamSlots.filter((s) => s.sectCode === dpsCode).length;
+          if (cnt > 1) {
+            issues.push({
+              level: "warning",
+              scope: "TEAM",
+              divisionIndex: division.divisionIndex,
+              teamIndex: team.teamIndex,
+              code: "TEAM_DUPLICATE_DPS",
+              message: `${team.name}: Đang trùng ${cnt} ${SECTS[dpsCode].name} trong team Đánh (khuyến nghị tối đa 1 mỗi phái DPS).`,
+            });
+          }
+        }
+      }
+
       for (const rule of division.requiredDps) {
         if (rule.scope !== "PER_TEAM") continue;
         const count = teamSlots.filter((s) => s.sectCode === rule.sectCode).length;
@@ -219,8 +309,10 @@ export function validateFormation(
         }
       }
 
+      let hasCustomTeamClPref = false;
       for (const rule of division.preferredDps) {
         if (rule.scope !== "PER_TEAM") continue;
+        if (rule.sectCode === "CUU_LINH") hasCustomTeamClPref = true;
         const count = teamSlots.filter((s) => s.sectCode === rule.sectCode).length;
         if (count < rule.count) {
           issues.push({
@@ -230,6 +322,20 @@ export function validateFormation(
             teamIndex: team.teamIndex,
             code: "TEAM_PREFERRED_DPS",
             message: `${team.name}: ${formatDpsRuleTarget(rule, "warning")} (hiện có ${count}/${rule.count}).`,
+          });
+        }
+      }
+
+      if (mode === "COMBAT" && !hasCustomTeamClPref) {
+        const teamClCount = teamSlots.filter((s) => s.sectCode === "CUU_LINH").length;
+        if (teamClCount === 0) {
+          issues.push({
+            level: "warning",
+            scope: "TEAM",
+            divisionIndex: division.divisionIndex,
+            teamIndex: team.teamIndex,
+            code: "TEAM_MISSING_CUU_LINH",
+            message: `${team.name}: Team Đánh đang thiếu Cửu Linh (ưu tiên tối thiểu 1).`,
           });
         }
       }

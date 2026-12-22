@@ -16,38 +16,56 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   FlaskConical,
   Hand,
   Layers,
   Loader2,
+  Megaphone,
   Save,
   Sparkles,
   Trash2,
+  Users,
   Wand2,
+  X,
 } from "lucide-react";
-import { SECTS, TEAM_RULES } from "@shared/constants";
+import { SECTS, TEAM_RULES, ToVanSkillType } from "@shared/constants";
 import {
   FormationDivisionConfig,
   createDefaultBangChienLayout,
-  createQuickScrimLayout,
+  getDivisionMode,
   parseLayoutConfig,
+  suggestTowerHint,
 } from "@shared/divisionConfig";
-import { splitRosterByPriority } from "@shared/rosterPriority";
+import { computePlayerHistory, splitRosterByPriority } from "@shared/rosterPriority";
+import { computeScrimShortage } from "@shared/scrimRecruitment";
+import { SolverDiagnostics, solveFormation } from "@shared/teamSolver";
 import { normalizeToVanSkill, validateFormation } from "@shared/validation";
+import ConfirmModal, { ConfirmModalVariant } from "@/components/ConfirmModal";
+import ToastContainer, { useToast } from "@/components/ToastContainer";
 import { createDemoFilledSlots } from "@/lib/demoMockData";
 import ExportPreviewModal from "./ExportPreviewModal";
-import FormationExportCanvas, { renderFormationCanvasToPng } from "./FormationExportCanvas";
+import FormationExportCanvas, {
+  EXPORT_CANVAS_WIDTH,
+  renderFormationCanvasToPng,
+} from "./FormationExportCanvas";
+import OnboardingLayoutModal from "./OnboardingLayoutModal";
 import PoolPanel from "./PoolPanel";
+import RecruitGuestsModal from "./RecruitGuestsModal";
 import SlotEditPopover from "./SlotEditPopover";
+import StaticGroupsModal from "./StaticGroupsModal";
 import StrategyModal from "./StrategyModal";
 import TeamGrid from "./TeamGrid";
 import {
+  ActiveRecruitmentDto,
   EventBuilderPayload,
   FormationTemplateDto,
   MemberProfileDto,
   PlacedSlotState,
   PoolPlayerView,
+  StaticGroupDto,
   TapSelection,
 } from "./types";
 
@@ -87,6 +105,9 @@ export default function FormationBuilder({
   const [layout, setLayout] = useState<FormationDivisionConfig[]>([]);
   const [slots, setSlots] = useState<PlacedSlotState[]>([]);
   const [templates, setTemplates] = useState<FormationTemplateDto[]>([]);
+  const [staticGroups, setStaticGroups] = useState<StaticGroupDto[]>([]);
+  const [activeRecruitment, setActiveRecruitment] = useState<ActiveRecruitmentDto | null>(null);
+  const [hasRememberedLayout, setHasRememberedLayout] = useState<boolean>(false);
   const [globalNotes, setGlobalNotes] = useState<string>("");
 
   const [protectMinSupportRoles, setProtectMinSupportRoles] = useState<boolean>(true);
@@ -99,9 +120,24 @@ export default function FormationBuilder({
     slotIndex: number;
   } | null>(null);
 
+  const [onboardingOpen, setOnboardingOpen] = useState<boolean>(false);
   const [strategyOpen, setStrategyOpen] = useState<boolean>(false);
+  const [staticGroupsOpen, setStaticGroupsOpen] = useState<boolean>(false);
+  const [recruitOpen, setRecruitOpen] = useState<boolean>(false);
   const [previewOpen, setPreviewOpen] = useState<boolean>(false);
   const [showReserveColumn, setShowReserveColumn] = useState<boolean>(true);
+  const [solverDiagnostics, setSolverDiagnostics] = useState<SolverDiagnostics | null>(null);
+  const [solverBannerCollapsed, setSolverBannerCollapsed] = useState<boolean>(false);
+  const [dismissTowerHint, setDismissTowerHint] = useState<boolean>(false);
+
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    variant: ConfirmModalVariant;
+    confirmLabel?: string;
+    onConfirm: () => void;
+  } | null>(null);
+  const { toasts, showToast, dismissToast } = useToast();
 
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [savingDraft, setSavingDraft] = useState<boolean>(false);
@@ -144,9 +180,14 @@ export default function FormationBuilder({
     if (isDemoMode && demoData) {
       setData(demoData);
       setTemplates(demoData.templates ?? []);
+      setStaticGroups(demoData.staticGroups ?? []);
+      setActiveRecruitment(demoData.activeRecruitment ?? null);
       setGlobalNotes(demoData.formation?.global_notes ?? "");
-      setLayout(createDefaultBangChienLayout());
+      const recLayout = parseLayoutConfig(demoData.recommendedLayout);
+      setLayout(recLayout ?? createDefaultBangChienLayout());
+      setHasRememberedLayout(Boolean(recLayout));
       setSlots([]);
+      setSolverDiagnostics(null);
       setIsDirty(false);
       setSaveStatusText("Chế độ Demo");
       setLoading(false);
@@ -169,19 +210,23 @@ export default function FormationBuilder({
 
         setData(json);
         setTemplates(json.templates ?? []);
+        setStaticGroups(json.staticGroups ?? []);
+        setActiveRecruitment(json.activeRecruitment ?? null);
         setGlobalNotes(json.formation?.global_notes ?? "");
 
         const existingLayout = parseLayoutConfig(json.formation?.layout_config);
+        const remembered = parseLayoutConfig(json.recommendedLayout);
         if (existingLayout) {
           setLayout(existingLayout);
+          setHasRememberedLayout(Boolean(remembered));
+        } else if (remembered) {
+          setLayout(remembered);
+          setHasRememberedLayout(true);
         } else {
-          const defaultLayout =
-            json.event.event_type === "BANG_CHIEN"
-              ? createDefaultBangChienLayout()
-              : createQuickScrimLayout(6);
-          setLayout(defaultLayout);
-          // Mở sẵn modal Chiến thuật Đoàn khi trận chưa có formation
-          setStrategyOpen(true);
+          setLayout(createDefaultBangChienLayout());
+          setHasRememberedLayout(false);
+          // Lần đầu tiên chưa có formation & chưa có bố cục mặc định -> mở modal chọn bố cục 10 team
+          setOnboardingOpen(true);
         }
 
         const loadedSlots: PlacedSlotState[] = (json.slots ?? [])
@@ -205,7 +250,6 @@ export default function FormationBuilder({
             isGuest: Boolean(s.is_guest),
             assignedSkill: s.assigned_skill ?? null,
             isTeamLead: Boolean(s.is_team_lead),
-            hasMic: Boolean(s.has_mic),
           }));
 
         setSlots(loadedSlots);
@@ -355,6 +399,115 @@ export default function FormationBuilder({
     [layout, slots]
   );
 
+  const towerHint = useMemo(
+    () =>
+      suggestTowerHint(
+        activeSignups.filter((s) => s.status === "JOIN")
+      ),
+    [activeSignups]
+  );
+
+  const currentTowerTeams = useMemo(
+    () =>
+      layout
+        .filter((d) => getDivisionMode(d) === "TOWER")
+        .reduce((sum, d) => sum + d.teams.length, 0),
+    [layout]
+  );
+
+  const currentCombatTeams = useMemo(
+    () =>
+      layout
+        .filter((d) => getDivisionMode(d) === "COMBAT")
+        .reduce((sum, d) => sum + d.teams.length, 0),
+    [layout]
+  );
+
+  const scrimShortage = useMemo(
+    () =>
+      computeScrimShortage(
+        layout,
+        activeSignups.filter((s) => s.status === "JOIN")
+      ),
+    [layout, activeSignups]
+  );
+
+  const handleRunAutoSolver = useCallback(
+    (targetLayout?: FormationDivisionConfig[]) => {
+      if (!data) return;
+      const layoutToSolve = targetLayout ?? layout;
+      if (layoutToSolve.length === 0) return;
+
+      const mainCandidates = rankedRoster.mainPlayers.map((p) => {
+        const prof = profileByDiscordId.get(p.discordId);
+        return {
+          discordId: p.discordId,
+          ingameName: p.ingameName,
+          sectCode: p.sectCode,
+          isGuest: p.isGuest,
+          preferredToVanSkill: prof?.preferred_to_van_skill ?? null,
+        };
+      });
+
+      const history = computePlayerHistory(
+        data.historyFormations ?? [],
+        data.historySlots ?? []
+      );
+      const pairSynergy: Record<string, number> = {};
+      for (const pair of history.allPairs) {
+        const key =
+          pair.playerA < pair.playerB
+            ? `${pair.playerA}::${pair.playerB}`
+            : `${pair.playerB}::${pair.playerA}`;
+        pairSynergy[key] = pair.synergyScore;
+      }
+
+      const preferredToVanSkill: Record<string, ToVanSkillType | null> = {};
+      for (const p of data.profiles ?? []) {
+        preferredToVanSkill[p.discord_id] = p.preferred_to_van_skill ?? null;
+      }
+
+      const result = solveFormation({
+        layout: layoutToSolve,
+        roster: mainCandidates,
+        staticGroups: staticGroups
+          .filter((g) => g.is_active)
+          .map((g) => ({
+            id: g.id,
+            groupName: g.group_name,
+            preferredRole: g.preferred_role,
+            memberDiscordIds: g.member_discord_ids,
+          })),
+        divisionHistory: history.divisionHistory,
+        pairSynergy,
+        preferredToVanSkill,
+      });
+
+      setSlots(
+        result.slots.map((s) => ({
+          divisionIndex: s.divisionIndex,
+          teamIndex: s.teamIndex,
+          slotIndex: s.slotIndex,
+          discordId: s.discordId,
+          ingameName: s.ingameName,
+          sectCode: s.sectCode,
+          isGuest: s.isGuest,
+          assignedSkill: s.assignedSkill,
+          isTeamLead: s.isTeamLead,
+          isTowerOverflow: s.isTowerOverflow,
+          isTowerFiller: s.isTowerFiller,
+        }))
+      );
+      setSolverDiagnostics(result.diagnostics);
+      setSolverBannerCollapsed(false);
+      setTapSelection(null);
+      setIsDirty(true);
+      setSaveStatusText("Chưa lưu");
+      showToast("Đã tự động xếp đội hình", "info");
+    },
+    [data, layout, rankedRoster.mainPlayers, profileByDiscordId, staticGroups, showToast]
+  );
+
   const buildNewSlotFromPool = useCallback(
     (
       player: PoolPlayerView,
@@ -404,7 +557,6 @@ export default function FormationBuilder({
         isGuest: player.isGuest,
         assignedSkill,
         isTeamLead: false,
-        hasMic: Boolean(profile?.has_mic),
       };
     },
     [profileByDiscordId]
@@ -519,8 +671,9 @@ export default function FormationBuilder({
       );
       setIsDirty(true);
       setSaveStatusText("Chưa lưu");
+      showToast("Đã trả về Pool", "info");
     },
-    []
+    [showToast]
   );
 
   function handleDragStart(event: DragStartEvent) {
@@ -702,6 +855,7 @@ export default function FormationBuilder({
       setIsDirty(false);
       setSaveError(null);
       setSaveStatusText(`(Demo) Đã lưu tạm lúc ${formatTimeHHmm(new Date())}`);
+      showToast("Đã lưu nháp", "success");
       return;
     }
 
@@ -723,6 +877,7 @@ export default function FormationBuilder({
       if (!res.ok) {
         setSaveError(json.error ?? "Lưu nháp thất bại.");
         setSaveStatusText("Lỗi lưu nháp");
+        showToast(json.error ?? "Lưu nháp thất bại", "error");
         return;
       }
 
@@ -730,9 +885,11 @@ export default function FormationBuilder({
       setSaveStatusText(
         `Đã lưu lúc ${formatTimeHHmm(new Date(json.updatedAt ?? Date.now()))}`
       );
+      showToast("Đã lưu nháp", "success");
     } catch {
       setSaveError("Lỗi kết nối khi lưu nháp.");
       setSaveStatusText("Lỗi lưu nháp");
+      showToast("Lỗi kết nối khi lưu nháp", "error");
     } finally {
       setSavingDraft(false);
     }
@@ -740,15 +897,21 @@ export default function FormationBuilder({
 
   function handleClearAllSlots() {
     if (slots.length === 0) return;
-    if (
-      !window.confirm("Xóa sạch toàn bộ người đã xếp về lại Pool?")
-    ) {
-      return;
-    }
-    setSlots([]);
-    setTapSelection(null);
-    setIsDirty(true);
-    setSaveStatusText("Chưa lưu");
+    setConfirmDialog({
+      title: "Xóa sạch đội hình?",
+      description:
+        "Toàn bộ người đã xếp vào các team sẽ được trả về lại Pool. Bạn có thể tự động xếp lại bất kỳ lúc nào.",
+      variant: "danger",
+      confirmLabel: "Xác nhận xóa",
+      onConfirm: () => {
+        setConfirmDialog(null);
+        setSlots([]);
+        setTapSelection(null);
+        setIsDirty(true);
+        setSaveStatusText("Chưa lưu");
+        showToast("Đã xóa sạch đội hình", "info");
+      },
+    });
   }
 
   const handleGeneratePngDataUrl = useCallback(async () => {
@@ -758,10 +921,42 @@ export default function FormationBuilder({
     return renderFormationCanvasToPng(exportCanvasRef.current);
   }, []);
 
+  async function handleTestSendDemoToDiscord(channelId: string, pngDataUrl: string) {
+    const blob = dataUrlToPngBlob(pngDataUrl);
+    const formData = new FormData();
+    formData.append("image", blob, "doi-hinh-demo.png");
+    formData.append("channelId", channelId);
+    formData.append("title", data?.event.title ?? "Demo Bang Chiến");
+
+    try {
+      const res = await fetch("/api/demo/test-send", {
+        method: "POST",
+        body: formData,
+      });
+      const json = (await res.json()) as {
+        sent?: boolean;
+        messageUrl?: string;
+        error?: string;
+      };
+      if (json.sent) {
+        showToast("Đã gửi ảnh test lên Discord (không lưu lịch sử)!", "success");
+        return { sent: true, messageUrl: json.messageUrl };
+      }
+      const errMsg = json.error ?? "Gửi ảnh test thất bại.";
+      showToast(errMsg, "error");
+      return { sent: false, error: errMsg };
+    } catch {
+      const errMsg = "Lỗi kết nối khi gửi ảnh test lên Discord.";
+      showToast(errMsg, "error");
+      return { sent: false, error: errMsg };
+    }
+  }
+
   async function handlePublishToDiscord(pngDataUrl: string) {
     if (isDemoMode) {
       setIsDirty(false);
       setSaveStatusText(`(Demo) Đã mô phỏng chốt lúc ${formatTimeHHmm(new Date())}`);
+      showToast("(Demo) Đã mô phỏng chốt & gửi ảnh về Discord thành công", "success");
       return {
         saved: true,
         discordSent: true,
@@ -801,6 +996,10 @@ export default function FormationBuilder({
       if (json.saved) {
         setIsDirty(false);
         setSaveStatusText(`Đã lưu lúc ${formatTimeHHmm(new Date())}`);
+      }
+
+      if (json.discordSent) {
+        showToast("Đã chốt & gửi ảnh đội hình về Discord!", "success");
       }
 
       return {
@@ -868,135 +1067,182 @@ export default function FormationBuilder({
 
   return (
     <div className="min-h-screen pb-20 lg:pb-8">
-      {/* Toolbar sticky */}
-      <header className="sticky top-0 z-20 border-b border-gray-800 bg-[#0f1117]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
-          <div className="flex min-w-0 items-center gap-2.5">
+      {/* Header 2 tầng gọn gàng */}
+      <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-[#0f1117]/95 backdrop-blur-md">
+        {/* Tầng 1: Thông tin chính + 2 CTA quan trọng nhất */}
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-3 py-2.5 sm:px-5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <Link
               href="/"
-              className="rounded-lg border border-gray-800 bg-gray-900 p-2 text-gray-300 hover:bg-gray-800 hover:text-white"
+              className="shrink-0 rounded-lg border border-slate-800 bg-slate-900/80 p-2 text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-white"
               title="Quay lại Dashboard"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
+
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-sm font-bold text-white sm:text-base">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-sm font-bold text-slate-100 sm:text-base">
                   {data.event.title}
                 </h1>
-                <span className="hidden rounded bg-gray-800 px-2 py-0.5 text-[11px] text-gray-300 sm:inline-block">
+                <span className="hidden rounded-md border border-white/[0.08] bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-slate-300 sm:inline-block">
                   {data.guild.guild_name}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-400">
-                <span>
-                  Đã xếp <strong className="text-white">{slots.length}</strong>/{activeSignups.length}
+
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="rounded-md bg-slate-800/80 px-1.5 py-0.5 font-medium text-slate-200">
+                  {slots.length}/{activeSignups.length}
                 </span>
-                <span>•</span>
+
                 {errorCount === 0 && warningCount === 0 ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-400">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-medium text-emerald-300">
                     <CheckCircle2 className="h-3 w-3" /> Đạt chuẩn
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5">
                     {errorCount > 0 && (
-                      <span className="text-rose-300">{errorCount} lỗi</span>
+                      <span className="rounded-md bg-rose-500/15 px-1.5 py-0.5 font-medium text-rose-300">
+                        {errorCount} lỗi
+                      </span>
                     )}
                     {warningCount > 0 && (
-                      <span className="text-amber-300">{warningCount} cảnh báo</span>
+                      <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-300">
+                        {warningCount} cảnh báo
+                      </span>
                     )}
                   </span>
                 )}
-                <span>•</span>
-                <span className={isDirty ? "text-amber-300" : "text-gray-400"}>
+
+                <span
+                  className={`inline-flex items-center gap-1.5 ${
+                    isDirty ? "text-amber-300" : "text-slate-400"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isDirty ? "bg-amber-400" : "bg-emerald-400"
+                    }`}
+                  />
                   {saveStatusText}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={() => setStrategyOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-700 bg-gray-900 px-2.5 py-1.5 text-xs font-semibold text-gray-200 hover:bg-gray-800"
-            >
-              <Layers className="h-3.5 w-3.5 text-indigo-400" />
-              Chiến thuật Đoàn
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setTapMode((v) => !v);
-                setTapSelection(null);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-                tapMode
-                  ? "border-indigo-500 bg-indigo-600/25 text-indigo-200"
-                  : "border-gray-700 bg-gray-900 text-gray-300 hover:bg-gray-800"
-              }`}
-              title="Bật chế độ chạm để chọn & đổi chỗ (khuyên dùng trên điện thoại)"
-            >
-              <Hand className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Tap-to-Swap</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={savingDraft}
-              onClick={() => void handleSaveDraft()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-600/30 disabled:opacity-50"
-            >
-              {savingDraft ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Save className="h-3.5 w-3.5" />
-              )}
-              Lưu nháp
-            </button>
-
-            <button
-              type="button"
-              onClick={handleClearAllSlots}
-              className="inline-flex items-center gap-1 rounded-lg border border-gray-700 bg-gray-900 px-2.5 py-1.5 text-xs font-medium text-gray-300 hover:border-rose-500/40 hover:text-rose-300"
-              title="Xóa sạch đội hình về Pool"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">Xóa sạch</span>
-            </button>
-
-            <button
-              type="button"
-              disabled
-              title="Tính năng Auto-Solver sẽ mở khóa ở Giai đoạn 3"
-              className="hidden items-center gap-1.5 rounded-lg border border-gray-800 bg-gray-900/50 px-2.5 py-1.5 text-xs font-medium text-gray-500 opacity-60 md:inline-flex"
+              onClick={() => handleRunAutoSolver()}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-3 py-2 text-xs font-semibold text-slate-950 shadow-lg shadow-amber-950/30 transition-all duration-150 hover:from-amber-400 hover:to-orange-400"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              Tự động xếp (GĐ3)
+              <span>Tự động xếp</span>
             </button>
 
             <button
               type="button"
               onClick={() => setPreviewOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-indigo-500"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-950/40 transition-all duration-150 hover:bg-indigo-500"
             >
               <Eye className="h-3.5 w-3.5" />
-              Xem trước & Công bố
+              <span>Xem trước & Công bố</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Tầng 2: Công cụ phụ mảnh, gọn */}
+        <div className="border-t border-white/[0.06] bg-[#0c0f17]/90">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs sm:px-5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setStrategyOpen(true)}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-800"
+              >
+                <Layers className="h-3.5 w-3.5 text-indigo-400" />
+                <span>Chiến thuật Đoàn</span>
+                {hasRememberedLayout && (
+                  <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
+                    {currentTowerTeams}T·{currentCombatTeams}Đ
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStaticGroupsOpen(true)}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-800"
+              >
+                <Users className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Nhóm cố định ({staticGroups.length})</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={tapMode}
+                onClick={() => {
+                  setTapMode((v) => !v);
+                  setTapSelection(null);
+                }}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs transition-all duration-150 ${
+                  tapMode
+                    ? "border-indigo-400/70 bg-indigo-500/20 font-semibold text-white ring-1 ring-indigo-500/30"
+                    : "border-slate-800 bg-slate-900/70 font-medium text-slate-400 hover:border-slate-600 hover:text-slate-200"
+                }`}
+                title="Bật chế độ chạm để chọn & đổi chỗ (khuyên dùng trên điện thoại)"
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    tapMode ? "bg-indigo-300 shadow-[0_0_6px_rgba(165,180,252,0.9)]" : "bg-slate-600"
+                  }`}
+                />
+                <Hand className="h-3.5 w-3.5" />
+                <span>Tap-to-Swap</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={savingDraft}
+                onClick={() => void handleSaveDraft()}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  isDirty
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                    : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-600 hover:text-white"
+                }`}
+              >
+                {savingDraft ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>Lưu nháp</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={slots.length === 0}
+              onClick={handleClearAllSlots}
+              className="ml-auto inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-transparent px-2.5 py-1 text-xs font-medium text-slate-400 transition-colors hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 disabled:pointer-events-none disabled:opacity-35"
+              title="Xóa sạch đội hình về Pool"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Xóa sạch</span>
             </button>
           </div>
         </div>
 
         {isDemoMode && data && (
-          <div className="border-t border-indigo-500/30 bg-indigo-950/50 px-3 py-2 sm:px-5">
+          <div className="border-t border-white/[0.06] bg-slate-900/70 px-3 py-1.5 sm:px-5">
             <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 text-indigo-200">
-                <FlaskConical className="h-4 w-4 shrink-0 text-indigo-400" />
-                <span>
-                  <strong>Chế độ Demo 65 người:</strong> Dữ liệu giả lập 100% — không ghi Supabase, không gửi tin nhắn thật lên Discord.
+              <div className="flex min-w-0 items-center gap-2 text-slate-300">
+                <FlaskConical className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                <span className="truncate">
+                  <strong className="text-slate-100">Demo 65 người:</strong> Dữ liệu giả lập — không ghi DB, không gửi Discord.
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -1005,19 +1251,33 @@ export default function FormationBuilder({
                     setTapSelection(null);
                     setIsDirty(true);
                     setSaveStatusText("Chưa lưu");
+                    showToast("Đã xếp nhanh 60 người mẫu", "info");
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-500"
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 py-1 font-semibold text-indigo-100 transition-colors hover:bg-indigo-500/30"
                 >
-                  <Wand2 className="h-3.5 w-3.5" />
-                  Xếp nhanh 60 người mẫu (dư 5 Dự bị)
+                  <Wand2 className="h-3 w-3" />
+                  <span>Xếp nhanh 60 mẫu</span>
                 </button>
                 <button
                   type="button"
+                  disabled={slots.length === 0}
                   onClick={() => {
-                    setSlots([]);
-                    setTapSelection(null);
+                    if (slots.length === 0) return;
+                    setConfirmDialog({
+                      title: "Trả toàn bộ về Pool?",
+                      description:
+                        "Đưa toàn bộ người đã xếp trong phiên Demo về lại danh sách Pool.",
+                      variant: "warning",
+                      confirmLabel: "Trả về Pool",
+                      onConfirm: () => {
+                        setConfirmDialog(null);
+                        setSlots([]);
+                        setTapSelection(null);
+                        showToast("Đã trả về Pool", "info");
+                      },
+                    });
                   }}
-                  className="rounded-lg border border-gray-700 bg-gray-900 px-2.5 py-1 text-gray-300 hover:bg-gray-800"
+                  className="whitespace-nowrap rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1 text-slate-300 transition-colors hover:border-slate-500 hover:text-white disabled:opacity-40"
                 >
                   Trả về Pool
                 </button>
@@ -1027,14 +1287,14 @@ export default function FormationBuilder({
         )}
 
         {saveError && (
-          <div className="border-t border-rose-500/30 bg-rose-950/50 px-4 py-1.5 text-xs text-rose-200">
+          <div className="border-t border-rose-500/25 bg-rose-950/40 px-4 py-1.5 text-xs text-rose-200">
             <AlertTriangle className="mr-1.5 inline h-3.5 w-3.5 text-rose-400" />
             {saveError}
           </div>
         )}
 
         {tapMode && tapSelection && (
-          <div className="border-t border-indigo-500/30 bg-indigo-950/60 px-4 py-1.5 text-xs text-indigo-200">
+          <div className="border-t border-indigo-500/25 bg-indigo-950/40 px-4 py-1.5 text-xs text-indigo-200">
             👉 Đang chọn 1 người/vị trí — hãy chạm vào ô khác để chuyển hoặc đổi chỗ (chạm lại để hủy).
           </div>
         )}
@@ -1070,11 +1330,157 @@ export default function FormationBuilder({
             onToggleMobileOpen={() => setMobilePoolOpen((v) => !v)}
           />
 
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 space-y-3">
+            {/* Gợi ý nhẹ nâng team Trụ nếu có nhiều HC/LN */}
+            {!dismissTowerHint &&
+              towerHint.reason &&
+              towerHint.suggestedTowerTeams > currentTowerTeams && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3.5 py-2 text-xs text-amber-200">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span>{towerHint.reason}</span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStrategyOpen(true)}
+                      className="rounded-md bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-100 transition-colors hover:bg-amber-500/30"
+                    >
+                      Chỉnh team Trụ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissTowerHint(true)}
+                      aria-label="Ẩn gợi ý"
+                      className="rounded p-0.5 text-amber-300/70 transition-colors hover:bg-white/10 hover:text-amber-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+            {/* Banner cảnh báo thiếu người & mở bảng Tuyển Scrim */}
+            {(scrimShortage.totalMissing > 0 ||
+              scrimShortage.isTeamCountShort ||
+              scrimShortage.hasCoreSectShortage) && (
+              <div
+                className={`rounded-xl border p-3 text-xs ${
+                  data.event.event_type === "SCRIM"
+                    ? "border-cyan-500/25 bg-cyan-500/[0.06] text-cyan-100"
+                    : "border-amber-500/25 bg-amber-500/[0.06] text-amber-100"
+                }`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 font-semibold">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                      <span>
+                        {data.event.event_type === "SCRIM"
+                          ? "Scrim thiếu quân số / lệch phái cho đội hình 10 team (60 người)"
+                          : "Bang Chiến hiện chưa đủ quân số / phái lõi (10 team · 60 người)"}
+                      </span>
+                      {data.event.event_type === "SCRIM" && activeRecruitment && (
+                        <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-[11px] font-medium text-cyan-200">
+                          Đang mở Tuyển Scrim ({activeRecruitment.total_filled}/
+                          {activeRecruitment.total_max} slot đã có người)
+                        </span>
+                      )}
+                    </div>
+                    <ul className="space-y-0.5 text-[11px] opacity-90">
+                      {scrimShortage.summaryLines.map((line, idx) => (
+                        <li key={idx}>• {line}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {data.event.event_type === "SCRIM" && (
+                    <button
+                      type="button"
+                      onClick={() => setRecruitOpen(true)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white shadow transition-colors hover:bg-cyan-500"
+                    >
+                      <Megaphone className="h-3.5 w-3.5" />
+                      {activeRecruitment
+                        ? "Cập nhật slot Tuyển Scrim"
+                        : "Mở bảng Tuyển Scrim (Discord)"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Panel Diagnostics từ Auto-Solver (có nút thu gọn & đóng) */}
+            {solverDiagnostics && (
+              <div className="rounded-xl border border-indigo-500/25 bg-[#121622] px-3.5 py-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-semibold text-indigo-200">
+                    ✨ Kết quả Auto-Solver ({solverDiagnostics.elapsedMs}ms) — Ưu tiên: Quen đi Đoàn &gt; Nhóm cố định &gt; Điểm ăn ý
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setSolverBannerCollapsed((v) => !v)}
+                      title={solverBannerCollapsed ? "Mở rộng chi tiết" : "Thu gọn"}
+                      className="rounded p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+                    >
+                      {solverBannerCollapsed ? (
+                        <ChevronDown className="h-4 w-4" />
+                      ) : (
+                        <ChevronUp className="h-4 w-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSolverDiagnostics(null)}
+                      aria-label="Đóng kết quả Auto-Solver"
+                      className="rounded p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {!solverBannerCollapsed &&
+                  (solverDiagnostics.splitStaticNotices.length > 0 ||
+                    solverDiagnostics.supplyChecks.length > 0 ||
+                    solverDiagnostics.overflowSlots.length > 0 ||
+                    solverDiagnostics.towerFillerSlots.length > 0) && (
+                    <ul className="mt-2 space-y-1 border-t border-white/[0.06] pt-2 text-[11px] text-slate-300">
+                      {solverDiagnostics.splitStaticNotices.map((n, idx) => (
+                        <li key={`split-${idx}`} className="text-amber-300">
+                          • {n.reason}
+                        </li>
+                      ))}
+                      {solverDiagnostics.supplyChecks.map((line, idx) => (
+                        <li key={`sup-${idx}`}>• {line}</li>
+                      ))}
+                      {solverDiagnostics.overflowSlots.length > 0 && (
+                        <li className="text-amber-200">
+                          • Trụ dư chuyển sang Đánh ({solverDiagnostics.overflowSlots.length}):{" "}
+                          {solverDiagnostics.overflowSlots
+                            .map((s) => `${s.ingameName} (${s.teamName})`)
+                            .join(", ")}
+                        </li>
+                      )}
+                      {solverDiagnostics.towerFillerSlots.length > 0 && (
+                        <li className="text-orange-200">
+                          • TT/CL bù khung Trụ ({solverDiagnostics.towerFillerSlots.length}):{" "}
+                          {solverDiagnostics.towerFillerSlots
+                            .map((s) => `${s.ingameName} (${s.teamName})`)
+                            .join(", ")}
+                        </li>
+                      )}
+                    </ul>
+                  )}
+              </div>
+            )}
+
             <TeamGrid
               layout={layout}
               slots={slots}
               issues={issues}
+              isShortRoster={scrimShortage.totalMissing > 0}
               tapMode={tapMode}
               tapSelection={tapSelection}
               onTapSlot={handleTapSlot}
@@ -1107,6 +1513,24 @@ export default function FormationBuilder({
       </DndContext>
 
       {/* Modals */}
+      <OnboardingLayoutModal
+        isOpen={onboardingOpen}
+        guildId={data.guild.guild_id}
+        eventType={data.event.event_type}
+        towerHint={towerHint}
+        isDemoMode={isDemoMode}
+        onClose={() => setOnboardingOpen(false)}
+        onTemplateSaved={(tpl) => {
+          setTemplates((prev) => [tpl, ...prev]);
+          setHasRememberedLayout(true);
+        }}
+        onConfirmAndSolve={(chosenLayout) => {
+          setLayout(chosenLayout);
+          setOnboardingOpen(false);
+          handleRunAutoSolver(chosenLayout);
+        }}
+      />
+
       <StrategyModal
         isOpen={strategyOpen}
         guildId={data.guild.guild_id}
@@ -1122,8 +1546,31 @@ export default function FormationBuilder({
           setTapSelection(null);
           setIsDirty(true);
           setSaveStatusText("Chưa lưu");
+          showToast("Đã đổi chiến thuật", "success");
         }}
         onTemplatesChanged={setTemplates}
+        onNotify={showToast}
+      />
+
+      <StaticGroupsModal
+        isOpen={staticGroupsOpen}
+        guildId={data.guild.guild_id}
+        profiles={data.profiles}
+        staticGroups={staticGroups}
+        isDemoMode={isDemoMode}
+        onClose={() => setStaticGroupsOpen(false)}
+        onGroupsChanged={setStaticGroups}
+      />
+
+      <RecruitGuestsModal
+        isOpen={recruitOpen}
+        eventId={data.event.id}
+        hasGuestChannel={Boolean(data.guild.hasGuestChannel)}
+        shortage={scrimShortage}
+        activeRecruitment={activeRecruitment}
+        isDemoMode={isDemoMode}
+        onClose={() => setRecruitOpen(false)}
+        onRecruitmentUpdated={setActiveRecruitment}
       />
 
       <SlotEditPopover
@@ -1147,6 +1594,18 @@ export default function FormationBuilder({
 
       <ExportPreviewModal
         isOpen={previewOpen}
+        event={data.event}
+        guildName={data.guild.guild_name}
+        layout={layout}
+        slots={slots}
+        reserveList={exportReserveList}
+        totalRegistered={activeSignups.length}
+        isDemoMode={isDemoMode}
+        onRenameLayout={(nextLayout) => {
+          setLayout(nextLayout);
+          setIsDirty(true);
+          setSaveStatusText("Chưa lưu");
+        }}
         issues={issues}
         globalNotes={globalNotes}
         onChangeGlobalNotes={(val) => {
@@ -1157,21 +1616,48 @@ export default function FormationBuilder({
         onToggleReserveColumn={setShowReserveColumn}
         onGeneratePngDataUrl={handleGeneratePngDataUrl}
         onPublishToDiscord={handlePublishToDiscord}
+        onTestSendDemoToDiscord={isDemoMode ? handleTestSendDemoToDiscord : undefined}
         onClose={() => setPreviewOpen(false)}
       />
 
-      {/* Off-screen PNG Export Canvas */}
-      <FormationExportCanvas
-        ref={exportCanvasRef}
-        event={data.event}
-        guildName={data.guild.guild_name}
-        layout={layout}
-        slots={slots}
-        reserveList={exportReserveList}
-        totalRegistered={activeSignups.length}
-        globalNotes={globalNotes}
-        showReserveColumn={showReserveColumn}
+      {/* Off-screen PNG Export Canvas (wrapper tách riêng để html-to-image không clone position:fixed) */}
+      {previewOpen && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: "fixed",
+            left: -10000,
+            top: 0,
+            width: EXPORT_CANVAS_WIDTH,
+            pointerEvents: "none",
+            zIndex: -1,
+          }}
+        >
+          <FormationExportCanvas
+            ref={exportCanvasRef}
+            event={data.event}
+            guildName={data.guild.guild_name}
+            layout={layout}
+            slots={slots}
+            reserveList={exportReserveList}
+            totalRegistered={activeSignups.length}
+            globalNotes={globalNotes}
+            showReserveColumn={showReserveColumn}
+          />
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={Boolean(confirmDialog)}
+        title={confirmDialog?.title ?? ""}
+        description={confirmDialog?.description ?? ""}
+        variant={confirmDialog?.variant ?? "danger"}
+        confirmLabel={confirmDialog?.confirmLabel}
+        onConfirm={() => confirmDialog?.onConfirm()}
+        onCancel={() => setConfirmDialog(null)}
       />
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

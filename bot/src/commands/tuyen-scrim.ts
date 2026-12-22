@@ -89,9 +89,9 @@ export async function handleTuyenScrimCommand(interaction: ChatInputCommandInter
     return;
   }
 
-  if (event.status !== "OPEN") {
+  if (event.status === "PUBLISHED" || event.status === "ARCHIVED") {
     await interaction.editReply({
-      content: "🔒 Sự kiện này đã chốt sổ, không thể tạo bảng tuyển Scrim.",
+      content: "🔒 Sự kiện này đã công bố đội hình hoặc kết thúc, không thể tạo bảng tuyển Scrim.",
     });
     return;
   }

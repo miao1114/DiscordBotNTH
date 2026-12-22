@@ -1,4 +1,4 @@
-import { SectCode } from "@shared/constants";
+import { GuestSlotKey, SectCode } from "@shared/constants";
 import { FormationDivisionConfig } from "@shared/divisionConfig";
 import { EventStatus, HistoricalFormationRecord, HistoricalFormationSlot } from "@shared/rosterPriority";
 
@@ -17,6 +17,7 @@ export interface GuildSafeDto {
   guild_id: string;
   guild_name: string;
   hasAnnounceChannel: boolean;
+  hasGuestChannel?: boolean;
   hasBcRole: boolean;
   hasLeaderRole: boolean;
 }
@@ -39,7 +40,6 @@ export interface MemberProfileDto {
   preferred_to_van_skill: "LUU_PHONG" | "TRUONG_CA_DIEP_VU" | null;
   luu_phong_count: number;
   truong_ca_count: number;
-  has_mic: boolean;
 }
 
 export interface FormationTemplateDto {
@@ -66,6 +66,31 @@ export interface FormationHeaderDto {
   updated_at: string;
 }
 
+export interface StaticGroupDto {
+  id: string;
+  guild_id: string;
+  group_name: string;
+  preferred_role: string | null;
+  is_active: boolean;
+  created_at?: string;
+  member_discord_ids: string[];
+}
+
+export interface ActiveRecruitmentDto {
+  id: string;
+  channel_id: string;
+  message_id: string | null;
+  status: string;
+  slots: Array<{
+    slot_key: GuestSlotKey;
+    max_slots: number;
+    filled_slots: number;
+  }>;
+  total_filled: number;
+  total_max: number;
+  message_url: string | null;
+}
+
 export interface PlacedSlotState {
   divisionIndex: number;
   teamIndex: number;
@@ -76,7 +101,8 @@ export interface PlacedSlotState {
   isGuest: boolean;
   assignedSkill: string | null;
   isTeamLead: boolean;
-  hasMic: boolean;
+  isTowerOverflow?: boolean;
+  isTowerFiller?: boolean;
 }
 
 export interface EventBuilderPayload {
@@ -96,9 +122,11 @@ export interface EventBuilderPayload {
     is_guest: boolean;
     assigned_skill: string | null;
     is_team_lead: boolean;
-    has_mic: boolean;
   }>;
   templates: FormationTemplateDto[];
+  staticGroups?: StaticGroupDto[];
+  recommendedLayout?: FormationDivisionConfig[] | null;
+  activeRecruitment?: ActiveRecruitmentDto | null;
   historyFormations: HistoricalFormationRecord[];
   historySlots: HistoricalFormationSlot[];
 }

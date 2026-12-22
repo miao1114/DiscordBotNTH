@@ -28,6 +28,7 @@ export interface GuildDbRecord {
   guild_id: string;
   guild_name: string;
   is_whitelisted: boolean;
+  guest_channel_id: string | null;
   announce_channel_id: string | null;
   bc_role_id: string | null;
   leader_role_id: string | null;
@@ -123,7 +124,7 @@ export async function verifyLeaderAccessForGuild(
   const supabase = getSupabaseAdmin();
   const { data: guildRow, error: guildErr } = await supabase
     .from("guilds")
-    .select("guild_id, guild_name, is_whitelisted, announce_channel_id, bc_role_id, leader_role_id")
+    .select("guild_id, guild_name, is_whitelisted, guest_channel_id, announce_channel_id, bc_role_id, leader_role_id")
     .eq("guild_id", guildId)
     .maybeSingle();
 

@@ -12,7 +12,6 @@ export interface IncomingFormationSlot {
   isGuest: boolean;
   assignedSkill: string | null;
   isTeamLead: boolean;
-  hasMic: boolean;
 }
 
 export interface SaveFormationInput {
@@ -168,7 +167,6 @@ export async function saveFormationDraft(
       isGuest: Boolean(s.isGuest),
       assignedSkill,
       isTeamLead: Boolean(s.isTeamLead),
-      hasMic: Boolean(s.hasMic),
     });
   }
 
@@ -221,7 +219,6 @@ export async function saveFormationDraft(
       is_guest: slot.isGuest,
       assigned_skill: slot.assignedSkill,
       is_team_lead: slot.isTeamLead,
-      has_mic: slot.hasMic,
     }));
 
     const { error: upsertSlotsErr } = await supabase

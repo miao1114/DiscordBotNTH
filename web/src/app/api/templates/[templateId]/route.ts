@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { parseLayoutConfig } from "@shared/divisionConfig";
+import { REQUIRED_TEAM_COUNT, parseLayoutConfig } from "@shared/divisionConfig";
 import { verifyLeaderAccessForGuild } from "@/lib/discordAuth";
 import { getSessionFromCookies } from "@/lib/session";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -19,7 +19,7 @@ export async function PUT(
   const supabase = getSupabaseAdmin();
   const { data: existing, error: fetchErr } = await supabase
     .from("formation_templates")
-    .select("id, guild_id")
+    .select("id, guild_id, event_type")
     .eq("id", templateId)
     .maybeSingle();
 
@@ -53,6 +53,11 @@ export async function PUT(
     updated_at: new Date().toISOString(),
   };
 
+  const effectiveEventType =
+    typeof body.eventType === "string" && ALLOWED_EVENT_TYPES.has(body.eventType)
+      ? body.eventType
+      : (existing.event_type as string);
+
   if (typeof body.name === "string" && body.name.trim().length > 0) {
     updatePayload.name = body.name.trim().slice(0, 80);
   }
@@ -60,12 +65,22 @@ export async function PUT(
     updatePayload.event_type = body.eventType;
   }
   if (typeof body.isDefault === "boolean") {
+    const totalTeams = layoutConfig.reduce((sum, d) => sum + d.teams.length, 0);
+    if (body.isDefault && totalTeams !== REQUIRED_TEAM_COUNT) {
+      return NextResponse.json(
+        {
+          error: `Mẫu mặc định bắt buộc phải đủ ${REQUIRED_TEAM_COUNT} team (60 người) — hiện có ${totalTeams}/10 team.`,
+        },
+        { status: 400 }
+      );
+    }
     updatePayload.is_default = body.isDefault;
     if (body.isDefault) {
       await supabase
         .from("formation_templates")
         .update({ is_default: false })
         .eq("guild_id", guildId)
+        .eq("event_type", effectiveEventType)
         .neq("id", templateId);
     }
   }

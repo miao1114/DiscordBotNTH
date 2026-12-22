@@ -235,6 +235,13 @@ export async function POST(
       : "Đã gửi ảnh Discord thành công nhưng lỗi cập nhật events.status = PUBLISHED.";
   }
 
+  // Best-effort đóng các bảng Tuyển Scrim đang OPEN của sự kiện khi đã công bố đội hình
+  await supabase
+    .from("guest_recruitments")
+    .update({ status: "CLOSED", updated_at: nowIso })
+    .eq("event_id", eventId)
+    .eq("status", "OPEN");
+
   try {
     await recomputeGuildPlayerSynergy(access.guild.guild_id);
   } catch (err) {

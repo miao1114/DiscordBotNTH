@@ -55,25 +55,27 @@ function PoolPlayerCard({
         onSelect();
       }}
       style={{ borderLeftColor: sect.colorHex, borderLeftWidth: 3 }}
-      className={`group flex select-none items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition ${
+      className={`group flex min-h-[48px] select-none items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition-all duration-150 ${
         isSelected
-          ? "border-indigo-400 bg-indigo-500/20 ring-2 ring-indigo-400/60"
-          : "border-gray-800 bg-gray-950/80 hover:border-gray-700"
+          ? "border-indigo-400 bg-indigo-500/20 ring-2 ring-indigo-500/30"
+          : "border-white/[0.07] bg-[#0e121c] hover:border-slate-600/80 hover:bg-[#141926]"
       } ${isDragging ? "opacity-40" : "opacity-100"} ${
         tapMode ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"
       }`}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <img
           src={`/icons/${sect.iconFile}`}
           alt={sect.name}
           className="h-6 w-6 shrink-0 object-contain"
         />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className="truncate font-semibold text-white">{player.ingameName}</span>
+            <span className="truncate text-sm font-semibold text-slate-100">
+              {player.ingameName}
+            </span>
             {player.isGuest && (
-              <span className="shrink-0 rounded bg-cyan-500/20 px-1 py-0.5 text-[10px] font-semibold text-cyan-300">
+              <span className="shrink-0 rounded-md border border-cyan-500/25 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
                 [Scrim]
               </span>
             )}
@@ -86,19 +88,11 @@ function PoolPlayerCard({
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-1 text-[10px] text-gray-400">
+          <div className="truncate text-[11px] text-slate-400">
             <span>{sect.shortName}</span>
-            {player.matchesPlayed > 0 && (
-              <>
-                <span>•</span>
-                <span>{player.matchesPlayed} trận</span>
-              </>
-            )}
+            {player.matchesPlayed > 0 && <span> • {player.matchesPlayed} trận</span>}
             {topDivLabel && (
-              <>
-                <span>•</span>
-                <span className="text-indigo-300">hay đi {topDivLabel}</span>
-              </>
+              <span className="text-indigo-300/90"> • hay đi {topDivLabel}</span>
             )}
           </div>
         </div>
@@ -203,39 +197,44 @@ export default function PoolPanel({
         </div>
 
         {/* Chip lọc đếm dư theo 8 phái */}
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
+            aria-pressed={sectFilter === "ALL"}
             onClick={() => setSectFilter("ALL")}
-            className={`rounded-md px-2 py-1 text-[11px] font-medium ${
+            className={`rounded-md border px-2 py-1 text-[11px] transition-all duration-150 ${
               sectFilter === "ALL"
-                ? "bg-indigo-600 text-white"
-                : "bg-gray-900 text-gray-400 hover:text-white"
+                ? "border-indigo-400 bg-indigo-500/20 font-semibold text-white"
+                : "border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-600 hover:text-slate-200"
             }`}
           >
             Tất cả ({allRemaining.length})
           </button>
-          {SECT_LIST.map((sect) => (
-            <button
-              key={sect.code}
-              type="button"
-              onClick={() =>
-                setSectFilter((prev) => (prev === sect.code ? "ALL" : sect.code))
-              }
-              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium ${
-                sectFilter === sect.code
-                  ? "bg-indigo-600 text-white"
-                  : "bg-gray-900 text-gray-300 hover:bg-gray-800"
-              }`}
-            >
-              <img
-                src={`/icons/${sect.iconFile}`}
-                alt={sect.shortName}
-                className="h-3.5 w-3.5 object-contain"
-              />
-              {sect.shortName} {sectCounts[sect.code]}
-            </button>
-          ))}
+          {SECT_LIST.map((sect) => {
+            const active = sectFilter === sect.code;
+            return (
+              <button
+                key={sect.code}
+                type="button"
+                aria-pressed={active}
+                onClick={() =>
+                  setSectFilter((prev) => (prev === sect.code ? "ALL" : sect.code))
+                }
+                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] transition-all duration-150 ${
+                  active
+                    ? "border-indigo-400 bg-indigo-500/20 font-semibold text-white"
+                    : "border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-600 hover:text-slate-200"
+                }`}
+              >
+                <img
+                  src={`/icons/${sect.iconFile}`}
+                  alt={sect.shortName}
+                  className="h-3.5 w-3.5 object-contain"
+                />
+                {sect.shortName} {sectCounts[sect.code]}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -303,7 +302,7 @@ export default function PoolPanel({
     <>
       {/* PC Sidebar cố định >= 1024px */}
       <aside className="hidden lg:block lg:w-80 lg:shrink-0">
-        <div className="sticky top-20 h-[calc(100vh-6rem)]">{content}</div>
+        <div className="sticky top-28 h-[calc(100vh-8rem)]">{content}</div>
       </aside>
 
       {/* Mobile Bottom Drawer < 1024px */}

@@ -29,3 +29,33 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #434b65;
 }
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-modal-in {
+  animation: modalIn 150ms ease-out forwards;
+}
+
+.animate-toast-in {
+  animation: toastIn 180ms ease-out forwards;
+}

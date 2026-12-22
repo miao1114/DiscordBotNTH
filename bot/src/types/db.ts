@@ -31,7 +31,6 @@ export interface MemberProfile {
   preferred_to_van_skill: "LUU_PHONG" | "TRUONG_CA_DIEP_VU" | null;
   luu_phong_count: number;
   truong_ca_count: number;
-  has_mic: boolean;
   default_note: string | null;
   created_at: string;
   updated_at: string;
@@ -123,7 +122,6 @@ export interface FormationSlotRecord {
   is_guest: boolean;
   assigned_skill: string | null;
   is_team_lead: boolean;
-  has_mic: boolean;
 }
 
 export interface PlayerSynergyRecord {

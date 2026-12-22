@@ -5,6 +5,8 @@ import {
   ButtonStyle,
   EmbedBuilder,
 } from "discord.js";
+import { createLayoutByTowerCount } from "../../../shared/divisionConfig";
+import { computeScrimShortage } from "../../../shared/scrimRecruitment";
 import {
   DISPLAY_SECT_ORDER,
   DPS_SECT_ORDER,
@@ -287,7 +289,10 @@ export function buildGuestRecruitmentEmbed(
   const totalFilled = activeSlots.reduce((sum, s) => sum + Math.min(s.filled_slots, s.max_slots), 0);
   const remaining = Math.max(0, totalMax - totalFilled);
 
-  const isClosed = recruitment.status !== "OPEN" || event.status !== "OPEN";
+  const isClosed =
+    recruitment.status !== "OPEN" ||
+    event.status === "PUBLISHED" ||
+    event.status === "ARCHIVED";
   const isFull = remaining === 0 && totalMax > 0;
 
   const color = isClosed
@@ -417,7 +422,8 @@ export function buildLeaderLockSummaryEmbed(
   event: EventRecord,
   signups: EventSignup[],
   reason = "Đã đến giờ chốt sổ",
-  webDashboardUrl?: string
+  webDashboardUrl?: string,
+  hasGuestChannel = false
 ): EmbedBuilder {
   const maxParticipants = event.max_participants ?? TEAM_RULES.DEFAULT_MAX_PARTICIPANTS;
   const joins = signups.filter((s) => s.status === "JOIN");
@@ -468,6 +474,20 @@ export function buildLeaderLockSummaryEmbed(
 
   if (cleanWebBase) {
     descriptionLines.push(`• 👉 [Mở Web Dashboard xếp đội hình](${cleanWebBase}/events/${event.id})`);
+  }
+
+  if (event.event_type === "SCRIM") {
+    const shortage = computeScrimShortage(createLayoutByTowerCount(2, 10), joins);
+    if (shortage.totalMissing > 0 || shortage.hasCoreSectShortage) {
+      const actionHint = hasGuestChannel
+        ? `Vào Web bấm **Mở bảng Tuyển Scrim** hoặc dùng \`${shortage.suggestedCommand}\`.`
+        : `Chưa cài \`kenh_scrim\` — hãy chạy \`/setup-bang kenh_scrim:...\` rồi bấm **Mở bảng Tuyển Scrim** trên Web.`;
+      fields.push({
+        name: `⚠️ Scrim chưa đủ 10 team (${shortage.currentPlayers}/${shortage.requiredPlayers})`,
+        value: [...shortage.summaryLines, `• 👉 ${actionHint}`].join("\n").slice(0, 1024),
+        inline: false,
+      });
+    }
   }
 
   return new EmbedBuilder()

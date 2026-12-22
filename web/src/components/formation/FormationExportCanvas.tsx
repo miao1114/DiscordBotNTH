@@ -7,6 +7,8 @@ import { FormationDivisionConfig } from "@shared/divisionConfig";
 import { normalizeToVanSkill } from "@shared/validation";
 import { EventDetailDto, PlacedSlotState, PoolPlayerView } from "./types";
 
+export const EXPORT_CANVAS_WIDTH = 1480;
+
 interface FormationExportCanvasProps {
   event: EventDetailDto;
   guildName: string;
@@ -58,11 +60,57 @@ export async function renderFormationCanvasToPng(
   container: HTMLElement
 ): Promise<string> {
   await waitForImagesAndFonts(container);
-  return toPng(container, {
-    pixelRatio: 2,
-    cacheBust: true,
-    backgroundColor: "#0c0f18",
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve());
   });
+
+  const width = Math.ceil(container.offsetWidth || EXPORT_CANVAS_WIDTH);
+  const height = Math.ceil(container.offsetHeight || container.scrollHeight);
+  if (height <= 0) {
+    throw new Error("Kích thước canvas xuất ảnh không hợp lệ (height <= 0).");
+  }
+
+  const captureOptions = {
+    width,
+    height,
+    pixelRatio: 2,
+    cacheBust: false,
+    backgroundColor: "#0c0f18",
+    style: {
+      position: "static",
+      left: "0",
+      top: "0",
+      margin: "0",
+      transform: "none",
+    },
+    onCloneNode: (original: HTMLElement | SVGElement, copy: HTMLElement | SVGElement) => {
+      if (
+        original instanceof HTMLElement &&
+        copy instanceof HTMLElement &&
+        original.dataset.exportNowrap === "1"
+      ) {
+        copy.style.width = "auto";
+        copy.style.inlineSize = "auto";
+        copy.style.maxWidth = "none";
+        copy.style.whiteSpace = "nowrap";
+        copy.style.flexShrink = "0";
+      }
+    },
+  };
+
+  let dataUrl: string;
+  try {
+    dataUrl = await toPng(container, captureOptions);
+  } catch (err) {
+    console.warn("toPng failed with fonts, retrying with skipFonts: true", err);
+    dataUrl = await toPng(container, { ...captureOptions, skipFonts: true });
+  }
+
+  if (!dataUrl.startsWith("data:image/png")) {
+    throw new Error("Dữ liệu ảnh PNG trả về không hợp lệ.");
+  }
+
+  return dataUrl;
 }
 
 const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasProps>(
@@ -84,76 +132,106 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
       slotMap.set(`${s.divisionIndex}:${s.teamIndex}:${s.slotIndex}`, s);
     }
 
-    const totalTeams = layout.reduce((sum, d) => sum + d.teams.length, 0);
+    const activeLayout = layout.filter((d) => d.teams.length > 0);
+    const totalTeams = activeLayout.reduce((sum, d) => sum + d.teams.length, 0);
     const isBc = event.event_type === "BANG_CHIEN";
+    const hasReserveOver60 = reserveList.some((p) => !p.isMainRoster);
+    const titleFontSize = event.title.length > 44 ? 20 : 22;
 
     return (
       <div
         ref={ref}
         style={{
-          position: "fixed",
-          left: -99999,
-          top: 0,
-          width: 1560,
-          pointerEvents: "none",
+          position: "relative",
+          width: EXPORT_CANVAS_WIDTH,
+          boxSizing: "border-box",
           backgroundColor: "#0c0f18",
           color: "#f3f4f6",
-          padding: 28,
-          fontFamily: "inherit",
+          padding: 24,
+          fontFamily:
+            'var(--font-be-vietnam-pro), "Be Vietnam Pro", system-ui, -apple-system, sans-serif',
+          letterSpacing: "normal",
+          lineHeight: 1.4,
         }}
       >
-        {/* Header gọn */}
+        {/* Header gọn, không rớt dòng */}
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: 20,
             borderBottom: "2px solid #272e45",
-            paddingBottom: 16,
-            marginBottom: 20,
+            paddingBottom: 14,
+            marginBottom: 18,
           }}
         >
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ flex: "1 1 0%", minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
               <span
+                data-export-nowrap="1"
                 style={{
                   backgroundColor: isBc ? "#9f1239" : "#b45309",
                   color: "#fff",
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: 700,
-                  padding: "4px 10px",
+                  padding: "3px 10px",
                   borderRadius: 6,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                  lineHeight: 1.3,
                 }}
               >
                 {isBc ? "BANG CHIẾN" : "SCRIM"}
               </span>
-              <span style={{ fontSize: 14, color: "#9ca3af", fontWeight: 600 }}>
+              <span
+                data-export-nowrap="1"
+                style={{
+                  fontSize: 14,
+                  color: "#9ca3af",
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  lineHeight: 1.3,
+                }}
+              >
                 {guildName}
               </span>
             </div>
             <div
               style={{
-                fontSize: 26,
+                fontSize: titleFontSize,
                 fontWeight: 700,
                 color: "#ffffff",
                 marginTop: 6,
+                lineHeight: 1.3,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
               }}
             >
               {event.title}
             </div>
           </div>
 
-          <div style={{ textAlign: "right", fontSize: 14, color: "#cbd5e1" }}>
-            <div>
+          <div
+            style={{
+              flexShrink: 0,
+              textAlign: "right",
+              fontSize: 13,
+              color: "#cbd5e1",
+              lineHeight: 1.4,
+            }}
+          >
+            <div data-export-nowrap="1" style={{ whiteSpace: "nowrap" }}>
               Giờ đánh:{" "}
               <strong style={{ color: "#ffffff" }}>
                 {formatVnDateTime(event.start_time)}
               </strong>
             </div>
-            <div style={{ marginTop: 4 }}>
+            <div data-export-nowrap="1" style={{ marginTop: 4, whiteSpace: "nowrap" }}>
               Bố cục:{" "}
               <strong style={{ color: "#ffffff" }}>
-                {layout.length} Đoàn • {totalTeams} Team
+                {activeLayout.length} Đoàn • {totalTeams} Team
               </strong>{" "}
               | Đã xếp:{" "}
               <strong style={{ color: "#34d399" }}>
@@ -163,26 +241,11 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
           </div>
         </div>
 
-        {/* Thân bảng 2 vùng: Trái ~80% (Đoàn/Team), Phải ~20% (Cột DỰ BỊ) */}
-        <div style={{ display: "flex", alignItems: "stretch", gap: 18 }}>
-          <div style={{ flex: showReserveColumn ? "1 1 80%" : "1 1 100%", minWidth: 0 }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              {layout.map((division) => {
-                const dpsSummary = [
-                  ...division.requiredDps.map(
-                    (r) =>
-                      `Bắt buộc ${r.count} ${SECTS[r.sectCode].shortName}/${
-                        r.scope === "PER_TEAM" ? "Team" : "Đoàn"
-                      }`
-                  ),
-                  ...division.preferredDps.map(
-                    (r) =>
-                      `Ưu tiên ${r.count} ${SECTS[r.sectCode].shortName}/${
-                        r.scope === "PER_TEAM" ? "Team" : "Đoàn"
-                      }`
-                  ),
-                ].join(" • ");
-
+        {/* Thân bảng 2 vùng: Trái flex-1 (Đoàn/Team), Phải 260px (Cột DỰ BỊ) */}
+        <div style={{ display: "flex", alignItems: "stretch", gap: 16 }}>
+          <div style={{ flex: "1 1 0%", minWidth: 0 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {activeLayout.map((division) => {
                 const colCount = Math.min(3, Math.max(2, division.teams.length));
 
                 return (
@@ -201,19 +264,25 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        gap: 16,
                         backgroundColor: "#192036",
                         borderBottom: "1px solid #262d42",
                         padding: "8px 14px",
                       }}
                     >
-                      <div style={{ fontSize: 15, fontWeight: 700, color: "#e2e8f0" }}>
+                      <div
+                        data-export-nowrap="1"
+                        style={{
+                          fontSize: 15,
+                          fontWeight: 700,
+                          color: "#e2e8f0",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                          lineHeight: 1.3,
+                        }}
+                      >
                         Đoàn {division.divisionIndex}: {division.name}
                       </div>
-                      {dpsSummary && (
-                        <div style={{ fontSize: 12, color: "#93c5fd", fontWeight: 500 }}>
-                          {dpsSummary}
-                        </div>
-                      )}
                     </div>
 
                     {/* Lưới các Team */}
@@ -240,6 +309,7 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                               borderRadius: 8,
                               backgroundColor: "#0c0f18",
                               overflow: "hidden",
+                              minWidth: 0,
                             }}
                           >
                             <div
@@ -247,16 +317,31 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                                 display: "flex",
                                 justifyContent: "space-between",
                                 alignItems: "center",
+                                gap: 8,
                                 backgroundColor: "#161b2c",
                                 borderBottom: "1px solid #262d42",
                                 padding: "6px 10px",
                                 fontSize: 13,
                                 fontWeight: 700,
                                 color: "#ffffff",
+                                lineHeight: 1.3,
                               }}
                             >
-                              <span>{team.name}</span>
-                              <span style={{ fontSize: 12, color: "#94a3b8" }}>
+                              <span
+                                data-export-nowrap="1"
+                                style={{ whiteSpace: "nowrap" }}
+                              >
+                                {team.name}
+                              </span>
+                              <span
+                                data-export-nowrap="1"
+                                style={{
+                                  fontSize: 12,
+                                  color: "#94a3b8",
+                                  whiteSpace: "nowrap",
+                                  flexShrink: 0,
+                                }}
+                              >
                                 {teamCount}/{TEAM_RULES.TEAM_SIZE}
                               </span>
                             </div>
@@ -273,12 +358,13 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                                       style={{
                                         display: "flex",
                                         alignItems: "center",
-                                        height: 34,
+                                        height: 36,
                                         padding: "0 10px",
                                         borderBottom:
                                           slotIdx < 6 ? "1px solid #1b2134" : "none",
                                         fontSize: 12,
                                         color: "#475569",
+                                        whiteSpace: "nowrap",
                                       }}
                                     >
                                       #{slotIdx} — Trống
@@ -302,21 +388,23 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                                       display: "flex",
                                       alignItems: "center",
                                       justifyContent: "space-between",
-                                      height: 34,
+                                      gap: 8,
+                                      minWidth: 0,
+                                      height: 36,
                                       padding: "0 10px",
                                       borderLeft: `4px solid ${sect.colorHex}`,
                                       borderBottom:
                                         slotIdx < 6 ? "1px solid #1b2134" : "none",
                                       backgroundColor: "#111625",
-                                      fontSize: 13,
                                     }}
                                   >
                                     <div
                                       style={{
                                         display: "flex",
                                         alignItems: "center",
-                                        gap: 7,
+                                        gap: 8,
                                         minWidth: 0,
+                                        flex: "1 1 0%",
                                       }}
                                     >
                                       <img
@@ -324,74 +412,82 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                                         alt={sect.shortName}
                                         width={20}
                                         height={20}
+                                        loading="eager"
+                                        decoding="sync"
                                         style={{ objectFit: "contain", flexShrink: 0 }}
                                       />
                                       <span
                                         style={{
-                                          fontWeight: 600,
-                                          color: "#f8fafc",
+                                          display: "block",
+                                          flex: "1 1 0%",
+                                          minWidth: 0,
+                                          fontSize: 13,
+                                          fontWeight: 500,
+                                          color: "#f1f5f9",
                                           whiteSpace: "nowrap",
                                           overflow: "hidden",
                                           textOverflow: "ellipsis",
+                                          lineHeight: 1.3,
                                         }}
                                       >
                                         {placed.ingameName}
                                       </span>
-                                      {placed.isGuest && (
-                                        <span
-                                          style={{
-                                            fontSize: 10,
-                                            fontWeight: 700,
-                                            color: "#67e8f9",
-                                            backgroundColor: "#0e749044",
-                                            padding: "1px 4px",
-                                            borderRadius: 4,
-                                          }}
-                                        >
-                                          [Scrim]
-                                        </span>
-                                      )}
                                     </div>
 
                                     <div
                                       style={{
                                         display: "flex",
                                         alignItems: "center",
-                                        gap: 5,
+                                        gap: 6,
                                         flexShrink: 0,
                                       }}
                                     >
+                                      {placed.isGuest && (
+                                        <span
+                                          data-export-nowrap="1"
+                                          style={{
+                                            fontSize: 11,
+                                            fontWeight: 700,
+                                            color: "#67e8f9",
+                                            backgroundColor: "#0e749044",
+                                            padding: "2px 8px",
+                                            borderRadius: 4,
+                                            whiteSpace: "nowrap",
+                                            flexShrink: 0,
+                                            lineHeight: 1.2,
+                                          }}
+                                        >
+                                          [Scrim]
+                                        </span>
+                                      )}
                                       {placed.isTeamLead && (
                                         <span
+                                          data-export-nowrap="1"
                                           style={{
                                             fontSize: 11,
                                             fontWeight: 700,
                                             color: "#fcd34d",
+                                            whiteSpace: "nowrap",
+                                            flexShrink: 0,
+                                            lineHeight: 1.2,
                                           }}
                                         >
                                           (Lead)
                                         </span>
                                       )}
-                                      {placed.hasMic && (
-                                        <span
-                                          style={{
-                                            fontSize: 11,
-                                            fontWeight: 600,
-                                            color: "#6ee7b7",
-                                          }}
-                                        >
-                                          (mic)
-                                        </span>
-                                      )}
                                       {shortSkill && (
                                         <span
+                                          data-export-nowrap="1"
                                           style={{
                                             fontSize: 11,
                                             fontWeight: 600,
                                             color: "#f9a8d4",
                                             backgroundColor: "#83184344",
-                                            padding: "1px 6px",
+                                            padding: "2px 8px",
                                             borderRadius: 4,
+                                            whiteSpace: "nowrap",
+                                            flexShrink: 0,
+                                            lineHeight: 1.2,
                                           }}
                                         >
                                           {shortSkill}
@@ -416,7 +512,9 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
           {showReserveColumn && (
             <div
               style={{
-                flex: "0 0 290px",
+                width: 260,
+                flex: "0 0 260px",
+                flexShrink: 0,
                 border: "1px solid #3f2f18",
                 borderRadius: 10,
                 backgroundColor: "#14131c",
@@ -427,15 +525,41 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
             >
               <div
                 style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
                   backgroundColor: "#2a2012",
                   borderBottom: "1px solid #3f2f18",
-                  padding: "10px 12px",
-                  fontSize: 15,
+                  padding: "9px 12px",
+                  fontSize: 14,
                   fontWeight: 700,
                   color: "#fcd34d",
+                  lineHeight: 1.3,
                 }}
               >
-                DỰ BỊ ({reserveList.length})
+                <span data-export-nowrap="1" style={{ whiteSpace: "nowrap" }}>
+                  DỰ BỊ ({reserveList.length})
+                </span>
+                {hasReserveOver60 && (
+                  <span
+                    data-export-nowrap="1"
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: "#fde68a",
+                      backgroundColor: "#78350f66",
+                      border: "1px solid #b4530988",
+                      padding: "2px 6px",
+                      borderRadius: 4,
+                      whiteSpace: "nowrap",
+                      flexShrink: 0,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    #61+
+                  </span>
+                )}
               </div>
 
               <div style={{ padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
@@ -454,6 +578,8 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                           alignItems: "center",
                           justifyContent: "space-between",
                           gap: 6,
+                          minWidth: 0,
+                          minHeight: 34,
                           padding: "5px 8px",
                           borderRadius: 6,
                           borderLeft: `3px solid ${sect.colorHex}`,
@@ -461,8 +587,24 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                           fontSize: 12,
                         }}
                       >
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                          <span style={{ color: "#64748b", fontSize: 11, width: 18 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                            minWidth: 0,
+                            flex: "1 1 0%",
+                          }}
+                        >
+                          <span
+                            style={{
+                              color: "#64748b",
+                              fontSize: 11,
+                              width: 18,
+                              flexShrink: 0,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
                             {idx + 1}.
                           </span>
                           <img
@@ -470,27 +612,77 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                             alt={sect.shortName}
                             width={17}
                             height={17}
+                            loading="eager"
+                            decoding="sync"
                             style={{ objectFit: "contain", flexShrink: 0 }}
                           />
                           <span
                             style={{
-                              fontWeight: 600,
+                              display: "block",
+                              flex: "1 1 0%",
+                              minWidth: 0,
+                              fontWeight: 500,
                               color: "#f1f5f9",
                               whiteSpace: "nowrap",
                               overflow: "hidden",
                               textOverflow: "ellipsis",
+                              lineHeight: 1.3,
                             }}
                           >
                             {player.ingameName}
                           </span>
                         </div>
 
-                        <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
-                          <span style={{ fontSize: 11, color: sect.colorHex, fontWeight: 700 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 4,
+                            flexShrink: 0,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          <span
+                            data-export-nowrap="1"
+                            style={{
+                              fontSize: 11,
+                              color: sect.colorHex,
+                              fontWeight: 700,
+                              whiteSpace: "nowrap",
+                              flexShrink: 0,
+                            }}
+                          >
                             {sect.shortName}
                           </span>
+                          {!player.isMainRoster && (
+                            <span
+                              data-export-nowrap="1"
+                              style={{
+                                fontSize: 10,
+                                color: "#fcd34d",
+                                backgroundColor: "#78350f55",
+                                padding: "2px 5px",
+                                borderRadius: 4,
+                                fontWeight: 700,
+                                whiteSpace: "nowrap",
+                                flexShrink: 0,
+                                lineHeight: 1.2,
+                              }}
+                            >
+                              #61+
+                            </span>
+                          )}
                           {player.isGuest && (
-                            <span style={{ fontSize: 10, color: "#67e8f9", fontWeight: 700 }}>
+                            <span
+                              data-export-nowrap="1"
+                              style={{
+                                fontSize: 10,
+                                color: "#67e8f9",
+                                fontWeight: 700,
+                                whiteSpace: "nowrap",
+                                flexShrink: 0,
+                              }}
+                            >
                               [Scrim]
                             </span>
                           )}
@@ -508,13 +700,14 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
         {globalNotes.trim().length > 0 && (
           <div
             style={{
-              marginTop: 18,
+              marginTop: 16,
               border: "1px solid #262d42",
               borderRadius: 8,
               backgroundColor: "#131828",
               padding: "10px 14px",
               fontSize: 13,
               color: "#e2e8f0",
+              lineHeight: 1.4,
             }}
           >
             <strong style={{ color: "#93c5fd" }}>Ghi chú chung:</strong> {globalNotes.trim()}
