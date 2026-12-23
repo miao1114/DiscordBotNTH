@@ -17,6 +17,7 @@ export interface GuildConfig {
   guild_name: string;
   is_whitelisted: boolean;
   signup_channel_id: string | null;
+  scrim_signup_channel_id?: string | null;
   guest_channel_id: string | null;
   leader_channel_id: string | null;
   announce_channel_id: string | null;

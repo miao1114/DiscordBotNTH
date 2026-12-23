@@ -122,7 +122,11 @@ export async function handleNhacBaoDanhCommand(interaction: ChatInputCommandInte
     return;
   }
 
-  const targetChannelId = event.channel_id ?? guildConfig.signup_channel_id ?? interaction.channelId;
+  const fallbackChannelId =
+    event.event_type === "SCRIM"
+      ? guildConfig.scrim_signup_channel_id
+      : guildConfig.signup_channel_id;
+  const targetChannelId = event.channel_id ?? fallbackChannelId ?? interaction.channelId;
   const channel = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
   if (!channel || !channel.isTextBased() || !("send" in channel)) {
     await interaction.editReply({

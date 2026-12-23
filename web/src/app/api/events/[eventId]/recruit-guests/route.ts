@@ -65,7 +65,7 @@ export async function POST(
     return NextResponse.json(
       {
         error:
-          "Server chưa cấu hình kênh Tuyển Scrim (`kenh_scrim`). Hãy chạy `/setup-bang kenh_scrim:...` trên Discord hoặc copy lệnh `/tuyen-scrim` dự phòng.",
+          "Server chưa cấu hình kênh Tuyển Scrim (`kenh_tuyen_scrim`). Hãy chạy `/setup-bang kenh_tuyen_scrim:...` trên Discord hoặc copy lệnh `/tuyen-scrim` dự phòng.",
         code: "MISSING_GUEST_CHANNEL",
       },
       { status: 400 }

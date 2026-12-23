@@ -40,7 +40,7 @@ export const taoScrimCommand = new SlashCommandBuilder()
   .addChannelOption((opt) =>
     opt
       .setName("kenh_dang")
-      .setDescription("Kênh đăng bảng báo danh (mặc định dùng kênh đã /setup-bang)")
+      .setDescription("Kênh đăng bảng báo danh Scrim (VD: #scrim-thu-3 hoặc #scrim-thu-5)")
       .addChannelTypes(ChannelType.GuildText)
       .setRequired(false)
   );
@@ -89,11 +89,42 @@ export async function handleTaoScrimCommand(interaction: ChatInputCommandInterac
     lockWarning = resolved.warning;
   }
 
-  const targetChannelId = channelOpt?.id ?? guildConfig.signup_channel_id;
+  const targetChannelId = channelOpt?.id ?? guildConfig.scrim_signup_channel_id ?? null;
   if (!targetChannelId) {
     await interaction.editReply({
       content:
-        "⚠️ Server chưa cấu hình kênh báo danh mặc định. Hãy dùng `/setup-bang` hoặc chọn trực tiếp ở mục `kenh_dang`.",
+        "⚠️ Vui lòng chọn tham số `kenh_dang` (VD: `#scrim-t3`, `#scrim-t5`) hoặc cài kênh Scrim mặc định bằng `/setup-bang kenh_bao_danh_scrim:...`.",
+    });
+    return;
+  }
+
+  const targetChannel = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
+  if (
+    !targetChannel ||
+    targetChannel.type !== ChannelType.GuildText ||
+    targetChannel.guildId !== interaction.guildId
+  ) {
+    await interaction.editReply({
+      content: `❌ Không tìm thấy kênh văn bản hợp lệ (<#${targetChannelId}>) trong server này hoặc Bot không thể truy cập kênh đó.`,
+    });
+    return;
+  }
+
+  const botMember =
+    interaction.guild?.members.me ??
+    (interaction.client.user
+      ? await interaction.guild?.members.fetch(interaction.client.user.id).catch(() => null)
+      : null);
+  const botPerms = botMember ? targetChannel.permissionsFor(botMember) : null;
+
+  const missingPerms: string[] = [];
+  if (!botPerms?.has(PermissionFlagsBits.ViewChannel)) missingPerms.push("ViewChannel (Xem kênh)");
+  if (!botPerms?.has(PermissionFlagsBits.SendMessages)) missingPerms.push("SendMessages (Gửi tin nhắn)");
+  if (!botPerms?.has(PermissionFlagsBits.EmbedLinks)) missingPerms.push("EmbedLinks (Nhúng liên kết)");
+
+  if (missingPerms.length > 0) {
+    await interaction.editReply({
+      content: `❌ Bot thiếu quyền tại <#${targetChannelId}>: **${missingPerms.join(", ")}**. Hãy cấp quyền cho Bot ở kênh này rồi thử lại.`,
     });
     return;
   }

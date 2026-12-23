@@ -191,8 +191,8 @@ export default function RecruitGuestsModal({
         <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
           {!hasGuestChannel && (
             <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
-              ⚠️ Server chưa cài kênh Tuyển Scrim (`kenh_scrim`). Bạn hãy chạy{" "}
-              <code className="rounded bg-black/40 px-1 py-0.5">/setup-bang kenh_scrim:...</code>{" "}
+              ⚠️ Server chưa cài kênh Tuyển Scrim (`kenh_tuyen_scrim`). Bạn hãy chạy{" "}
+              <code className="rounded bg-black/40 px-1 py-0.5">/setup-bang kenh_tuyen_scrim:...</code>{" "}
               trên Discord, hoặc dùng nút <strong>Copy lệnh /tuyen-scrim</strong> bên dưới.
             </div>
           )}

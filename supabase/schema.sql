@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS guilds (
   guild_name TEXT NOT NULL,
   is_whitelisted BOOLEAN NOT NULL DEFAULT FALSE,
   -- Kênh & Role cấu hình động (không hardcode)
-  signup_channel_id TEXT,          -- Kênh đăng bảng báo danh Bang Chiến / Scrim
+  signup_channel_id TEXT,          -- Kênh đăng bảng báo danh Bang Chiến cố định
+  scrim_signup_channel_id TEXT,    -- Kênh báo danh Scrim mặc định (tùy chọn; bỏ trống nếu chọn kênh mỗi lần /tao-scrim)
   guest_channel_id TEXT,           -- Kênh đăng bảng Tuyển Scrim
   leader_channel_id TEXT,          -- Kênh riêng gửi link xếp team cho Leader
   announce_channel_id TEXT,        -- Kênh công bố ảnh đội hình cuối cùng
