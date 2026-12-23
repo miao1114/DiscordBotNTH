@@ -1,3 +1,5 @@
+import { isManualTextDiscordId } from "./constants";
+
 export type GuildRankTier = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 export const FORMATION_RANK_SOURCE_TYPES = [
@@ -187,6 +189,10 @@ export const RANK_POINT_RULES = {
   DAILY_VOICE_CAP: 80,
   BANG_CHIEN_POINTS: 200,
   SCRIM_POINTS: 100,
+  BANG_CHIEN_MANUAL_ADD_PENALTY: 50,
+  SCRIM_MANUAL_ADD_PENALTY: 50,
+  BANG_CHIEN_MANUAL_ADD_POINTS: 150,
+  SCRIM_MANUAL_ADD_POINTS: 50,
   BANG_CHIEN_RESERVE_POINTS: 50,
   SCRIM_RESERVE_POINTS: 25,
   KPI_WEEKLY_POINTS: 100,
@@ -391,10 +397,12 @@ export function computeFormationRankSyncPlan(params: {
   eventType: "BANG_CHIEN" | "SCRIM";
   mainDiscordIds: readonly string[];
   reserveDiscordIds: readonly string[];
+  manualAddDiscordIds?: readonly string[];
   existingLogs: readonly FormationRankLogInput[];
 }): {
   mainSourceType: FormationRankSourceType;
   mainPoints: number;
+  manualMainPoints: number;
   reserveSourceType: FormationRankSourceType;
   reservePoints: number;
   actions: FormationRankSyncAction[];
@@ -405,6 +413,10 @@ export function computeFormationRankSyncPlan(params: {
     params.eventType === "BANG_CHIEN"
       ? RANK_POINT_RULES.BANG_CHIEN_POINTS
       : RANK_POINT_RULES.SCRIM_POINTS;
+  const manualMainPoints =
+    params.eventType === "BANG_CHIEN"
+      ? RANK_POINT_RULES.BANG_CHIEN_MANUAL_ADD_POINTS
+      : RANK_POINT_RULES.SCRIM_MANUAL_ADD_POINTS;
   const reserveSourceType: FormationRankSourceType =
     params.eventType === "BANG_CHIEN" ? "BANG_CHIEN_RESERVE" : "SCRIM_RESERVE";
   const reservePoints =
@@ -412,16 +424,29 @@ export function computeFormationRankSyncPlan(params: {
       ? RANK_POINT_RULES.BANG_CHIEN_RESERVE_POINTS
       : RANK_POINT_RULES.SCRIM_RESERVE_POINTS;
 
+  const manualAddSet = new Set<string>();
+  for (const id of params.manualAddDiscordIds ?? []) {
+    const trimmed = id.trim();
+    if (trimmed && !isManualTextDiscordId(trimmed)) {
+      manualAddSet.add(trimmed);
+    }
+  }
+
   const mainSet = new Set<string>();
   for (const id of params.mainDiscordIds) {
     const trimmed = id.trim();
-    if (trimmed) mainSet.add(trimmed);
+    if (trimmed && !isManualTextDiscordId(trimmed)) mainSet.add(trimmed);
   }
 
   const reserveSet = new Set<string>();
   for (const id of params.reserveDiscordIds) {
     const trimmed = id.trim();
-    if (trimmed && !mainSet.has(trimmed)) {
+    if (
+      trimmed &&
+      !isManualTextDiscordId(trimmed) &&
+      !mainSet.has(trimmed) &&
+      !manualAddSet.has(trimmed)
+    ) {
       reserveSet.add(trimmed);
     }
   }
@@ -450,11 +475,16 @@ export function computeFormationRankSyncPlan(params: {
       0
     );
 
-    const target: FormationRankSyncAction["nextLog"] = mainSet.has(discordId)
-      ? { sourceType: mainSourceType, points: mainPoints }
-      : reserveSet.has(discordId)
-        ? { sourceType: reserveSourceType, points: reservePoints }
-        : null;
+    const target: FormationRankSyncAction["nextLog"] = isManualTextDiscordId(discordId)
+      ? null
+      : mainSet.has(discordId)
+        ? {
+            sourceType: mainSourceType,
+            points: manualAddSet.has(discordId) ? manualMainPoints : mainPoints,
+          }
+        : reserveSet.has(discordId)
+          ? { sourceType: reserveSourceType, points: reservePoints }
+          : null;
 
     if (target === null) {
       if (userLogs.length === 0) continue;
@@ -490,6 +520,7 @@ export function computeFormationRankSyncPlan(params: {
   return {
     mainSourceType,
     mainPoints,
+    manualMainPoints,
     reserveSourceType,
     reservePoints,
     actions,

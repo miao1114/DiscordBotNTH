@@ -1,4 +1,4 @@
-import { SectCode, TEAM_RULES } from "./constants";
+import { SectCode, TEAM_RULES, isManualTextDiscordId } from "./constants";
 
 export const COUNTABLE_EVENT_STATUSES = ["PUBLISHED", "ARCHIVED"] as const;
 
@@ -299,6 +299,7 @@ export function computePlayerHistory(
     if (typeof slot.discord_id !== "string" || slot.discord_id.trim().length === 0) continue;
 
     const discordId = slot.discord_id.trim();
+    if (isManualTextDiscordId(discordId)) continue;
 
     let playersInFormation = formationPlayers.get(slot.formation_id);
     if (!playersInFormation) {
@@ -512,8 +513,9 @@ export function splitRosterByPriority<T extends RosterCandidate>(
 ): RosterPrioritySplitResult<T> {
   const poolIds = new Set<string>();
   for (const candidate of candidates) {
-    if (candidate.discordId.trim().length > 0) {
-      poolIds.add(candidate.discordId.trim());
+    const trimmedId = candidate.discordId.trim();
+    if (trimmedId.length > 0 && !isManualTextDiscordId(trimmedId)) {
+      poolIds.add(trimmedId);
     }
   }
 

@@ -51,6 +51,7 @@ import FormationExportCanvas, {
   EXPORT_CANVAS_WIDTH,
   renderFormationCanvasToPng,
 } from "./FormationExportCanvas";
+import ManualAddModal, { ManualAddTargetSlot } from "./ManualAddModal";
 import OnboardingLayoutModal from "./OnboardingLayoutModal";
 import PoolPanel from "./PoolPanel";
 import RecruitGuestsModal from "./RecruitGuestsModal";
@@ -61,6 +62,7 @@ import TeamGrid from "./TeamGrid";
 import {
   ActiveRecruitmentDto,
   EventBuilderPayload,
+  EventSignupDto,
   FormationTemplateDto,
   MemberProfileDto,
   PlacedSlotState,
@@ -125,6 +127,11 @@ export default function FormationBuilder({
   const [staticGroupsOpen, setStaticGroupsOpen] = useState<boolean>(false);
   const [recruitOpen, setRecruitOpen] = useState<boolean>(false);
   const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [manualAddModalState, setManualAddModalState] = useState<{
+    open: boolean;
+    targetSlot: ManualAddTargetSlot | null;
+  }>({ open: false, targetSlot: null });
+  const [removingManualId, setRemovingManualId] = useState<string | null>(null);
   const [showReserveColumn, setShowReserveColumn] = useState<boolean>(true);
   const [solverDiagnostics, setSolverDiagnostics] = useState<SolverDiagnostics | null>(null);
   const [solverBannerCollapsed, setSolverBannerCollapsed] = useState<boolean>(false);
@@ -229,6 +236,11 @@ export default function FormationBuilder({
           setOnboardingOpen(true);
         }
 
+        const manualSignupSet = new Set(
+          (json.signups ?? [])
+            .filter((sg) => Boolean(sg.is_manual_add))
+            .map((sg) => sg.discord_id)
+        );
         const loadedSlots: PlacedSlotState[] = (json.slots ?? [])
           .filter(
             (s) =>
@@ -248,6 +260,7 @@ export default function FormationBuilder({
             ingameName: s.ingame_name ?? "Vô danh",
             sectCode: s.sect_code!,
             isGuest: Boolean(s.is_guest),
+            isManualAdd: manualSignupSet.has(s.discord_id!),
             assignedSkill: s.assigned_skill ?? null,
             isTeamLead: Boolean(s.is_team_lead),
           }));
@@ -284,6 +297,30 @@ export default function FormationBuilder({
     if (!data) return [];
     return data.signups.filter((s) => s.status === "JOIN" || s.status === "RESERVE");
   }, [data]);
+
+  const manualAddIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of data?.signups ?? []) {
+      if (s.is_manual_add) set.add(s.discord_id);
+    }
+    return set;
+  }, [data?.signups]);
+
+  const existingJoinDiscordIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of data?.signups ?? []) {
+      if (s.status === "JOIN") set.add(s.discord_id);
+    }
+    return set;
+  }, [data?.signups]);
+
+  const canManualAdd = Boolean(
+    data &&
+      (isDemoMode ||
+        data.event.status === "OPEN" ||
+        data.event.status === "LOCKED" ||
+        data.event.status === "PUBLISHED")
+  );
 
   const totalMainCapacity = useMemo(() => {
     const teams = layout.reduce((sum, d) => sum + d.teams.length, 0);
@@ -329,6 +366,7 @@ export default function FormationBuilder({
       ingameName: entry.candidate.ingameName ?? "Vô danh",
       sectCode: entry.candidate.sectCode ?? "CUU_LINH",
       isGuest: Boolean(entry.candidate.isGuest),
+      isManualAdd: manualAddIds.has(entry.candidate.discordId),
       signedAt: String(entry.candidate.signedAt ?? ""),
       isLegacyReserve,
       isMainRoster,
@@ -345,6 +383,7 @@ export default function FormationBuilder({
         ingameName: s.ingame_name,
         sectCode: s.sect_code,
         isGuest: s.is_guest,
+        isManualAdd: Boolean(s.is_manual_add),
         signedAt: s.signed_at,
         isLegacyReserve: true,
         isMainRoster: false,
@@ -360,7 +399,7 @@ export default function FormationBuilder({
     }
 
     return { mainPlayers, reservePlayers, allById };
-  }, [data, activeSignups, totalMainCapacity, protectMinSupportRoles]);
+  }, [data, activeSignups, totalMainCapacity, protectMinSupportRoles, manualAddIds]);
 
   const placedDiscordIds = useMemo(
     () => new Set(slots.map((s) => s.discordId)),
@@ -492,6 +531,7 @@ export default function FormationBuilder({
           ingameName: s.ingameName,
           sectCode: s.sectCode,
           isGuest: s.isGuest,
+          isManualAdd: manualAddIds.has(s.discordId),
           assignedSkill: s.assignedSkill,
           isTeamLead: s.isTeamLead,
           isTowerOverflow: s.isTowerOverflow,
@@ -505,7 +545,7 @@ export default function FormationBuilder({
       setSaveStatusText("Chưa lưu");
       showToast("Đã tự động xếp đội hình", "info");
     },
-    [data, layout, rankedRoster.mainPlayers, profileByDiscordId, staticGroups, showToast]
+    [data, layout, rankedRoster.mainPlayers, profileByDiscordId, staticGroups, manualAddIds, showToast]
   );
 
   const buildNewSlotFromPool = useCallback(
@@ -555,6 +595,7 @@ export default function FormationBuilder({
         ingameName: player.ingameName,
         sectCode: player.sectCode,
         isGuest: player.isGuest,
+        isManualAdd: Boolean(player.isManualAdd),
         assignedSkill,
         isTeamLead: false,
       };
@@ -655,6 +696,94 @@ export default function FormationBuilder({
       setSaveStatusText("Chưa lưu");
     },
     []
+  );
+
+  const handleManualSignupAdded = useCallback(
+    (signup: EventSignupDto, targetSlot: ManualAddTargetSlot | null) => {
+      setData((prev) => {
+        if (!prev) return prev;
+        const idx = prev.signups.findIndex((s) => s.discord_id === signup.discord_id);
+        const nextSignups =
+          idx >= 0
+            ? prev.signups.map((s, i) => (i === idx ? signup : s))
+            : [...prev.signups, signup];
+        return { ...prev, signups: nextSignups };
+      });
+
+      if (targetSlot) {
+        const directPlayer: PoolPlayerView = {
+          discordId: signup.discord_id,
+          ingameName: signup.ingame_name,
+          sectCode: signup.sect_code,
+          isGuest: Boolean(signup.is_guest),
+          isManualAdd: true,
+          signedAt: signup.signed_at,
+          isLegacyReserve: false,
+          isMainRoster: true,
+          isRoleProtected: false,
+          matchesPlayed: 0,
+          topDivision: null,
+        };
+        setSlots((prev) => {
+          const filtered = prev.filter(
+            (s) =>
+              s.discordId !== signup.discord_id &&
+              !(
+                s.divisionIndex === targetSlot.divisionIndex &&
+                s.teamIndex === targetSlot.teamIndex &&
+                s.slotIndex === targetSlot.slotIndex
+              )
+          );
+          const created = buildNewSlotFromPool(directPlayer, targetSlot, filtered);
+          return [...filtered, created];
+        });
+        setIsDirty(true);
+        setSaveStatusText("Chưa lưu");
+        showToast(
+          `Đã thêm ${signup.ingame_name} và xếp vào ${targetSlot.teamName ?? `Team ${targetSlot.teamIndex}`} (#${targetSlot.slotIndex})`,
+          "success"
+        );
+      } else {
+        showToast(`Đã thêm ${signup.ingame_name} vào Pool`, "success");
+      }
+    },
+    [buildNewSlotFromPool, showToast]
+  );
+
+  const handleRemoveManualSignup = useCallback(
+    async (discordId: string, ingameName: string) => {
+      if (removingManualId) return;
+      setRemovingManualId(discordId);
+      try {
+        if (!isDemoMode) {
+          const res = await fetch(
+            `/api/events/${encodeURIComponent(eventId)}/manual-signup?discord_id=${encodeURIComponent(discordId)}`,
+            { method: "DELETE" }
+          );
+          const json = (await res.json().catch(() => ({}))) as { error?: string };
+          if (!res.ok) {
+            showToast(json.error ?? "Không thể gỡ người thêm tay.", "error");
+            return;
+          }
+        }
+
+        setData((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            signups: prev.signups.filter((s) => s.discord_id !== discordId),
+          };
+        });
+        setSlots((prev) => prev.filter((s) => s.discordId !== discordId));
+        setTapSelection((prev) => (prev?.discordId === discordId ? null : prev));
+        showToast(`Đã gỡ ${ingameName}`, "info");
+      } catch {
+        showToast("Lỗi kết nối khi gỡ người thêm tay.", "error");
+      } finally {
+        setRemovingManualId(null);
+      }
+    },
+    [eventId, isDemoMode, removingManualId, showToast]
   );
 
   const removeSlotToPool = useCallback(
@@ -1313,6 +1442,14 @@ export default function FormationBuilder({
             layout={layout}
             protectMinSupportRoles={protectMinSupportRoles}
             onToggleProtectSupport={setProtectMinSupportRoles}
+            canManualAdd={canManualAdd}
+            onOpenManualAdd={() =>
+              setManualAddModalState({ open: true, targetSlot: null })
+            }
+            onRemoveManualSignup={(player) =>
+              void handleRemoveManualSignup(player.discordId, player.ingameName)
+            }
+            removingDiscordId={removingManualId}
             tapMode={tapMode}
             tapSelection={tapSelection}
             onTapPoolPlayer={handleTapPoolPlayer}
@@ -1481,6 +1618,15 @@ export default function FormationBuilder({
               slots={slots}
               issues={issues}
               isShortRoster={scrimShortage.totalMissing > 0}
+              canManualAdd={canManualAdd}
+              manualAddIds={manualAddIds}
+              removingDiscordId={removingManualId}
+              onQuickAddToSlot={(coord) =>
+                setManualAddModalState({ open: true, targetSlot: coord })
+              }
+              onRemoveManualSignup={(discordId, ingameName) =>
+                void handleRemoveManualSignup(discordId, ingameName)
+              }
               tapMode={tapMode}
               tapSelection={tapSelection}
               onTapSlot={handleTapSlot}
@@ -1571,6 +1717,17 @@ export default function FormationBuilder({
         isDemoMode={isDemoMode}
         onClose={() => setRecruitOpen(false)}
         onRecruitmentUpdated={setActiveRecruitment}
+      />
+
+      <ManualAddModal
+        isOpen={manualAddModalState.open}
+        eventId={data.event.id}
+        eventType={data.event.event_type}
+        targetSlot={manualAddModalState.targetSlot}
+        existingJoinDiscordIds={existingJoinDiscordIds}
+        isDemoMode={isDemoMode}
+        onClose={() => setManualAddModalState({ open: false, targetSlot: null })}
+        onAdded={handleManualSignupAdded}
       />
 
       <SlotEditPopover

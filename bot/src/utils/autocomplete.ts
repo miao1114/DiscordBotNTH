@@ -115,12 +115,14 @@ export async function handleEventAutocomplete(interaction: AutocompleteInteracti
 
   if (interaction.commandName === "tuyen-scrim") {
     dbQuery = dbQuery.eq("event_type", "SCRIM").in("status", ["OPEN", "LOCKED"]);
+  } else if (interaction.commandName === "them-nguoi") {
+    dbQuery = dbQuery.in("status", ["OPEN", "LOCKED"]);
   } else {
     dbQuery = dbQuery.eq("status", "OPEN");
   }
 
   const { data: events, error } = await dbQuery
-    .order("start_time", { ascending: true })
+    .order("start_time", { ascending: interaction.commandName !== "them-nguoi" })
     .limit(25);
 
   if (error || !events) {

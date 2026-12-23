@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS event_signups (
   ),
   status TEXT NOT NULL CHECK (status IN ('JOIN', 'RESERVE', 'DECLINE')),
   is_guest BOOLEAN NOT NULL DEFAULT FALSE, -- TRUE nếu đăng ký từ bảng Tuyển Scrim
+  is_manual_add BOOLEAN NOT NULL DEFAULT FALSE, -- TRUE nếu Leader thêm tay (Web hoặc /them-nguoi)
+  added_by_discord_id TEXT,                     -- Discord ID của Leader thêm tay
   note TEXT,
   signed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
