@@ -54,7 +54,7 @@ function buildTuyenScrimCommand() {
   builder.addChannelOption((opt) =>
     opt
       .setName("kenh_dang")
-      .setDescription("Kênh đăng bảng tuyển Scrim (mặc định dùng kênh đã /setup-bang)")
+      .setDescription("Kênh đăng bảng Tuyển Scrim (mặc định dùng kenh_tuyen_scrim)")
       .addChannelTypes(ChannelType.GuildText)
       .setRequired(false)
   );
@@ -117,7 +117,7 @@ export async function handleTuyenScrimCommand(interaction: ChatInputCommandInter
   if (!targetChannelId) {
     await interaction.editReply({
       content:
-        "⚠️ Server chưa cấu hình kênh Scrim mặc định. Hãy dùng `/setup-bang` (mục `kenh_scrim`) hoặc chọn ở mục `kenh_dang`.",
+        "⚠️ Server chưa cấu hình kênh Tuyển Scrim mặc định (`kenh_tuyen_scrim`). Hãy dùng `/setup-bang kenh_tuyen_scrim:...` hoặc chọn ở mục `kenh_dang`.",
     });
     return;
   }

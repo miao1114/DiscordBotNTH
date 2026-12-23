@@ -63,7 +63,7 @@ export async function GET(
     supabase
       .from("event_signups")
       .select(
-        "id, event_id, guild_id, discord_id, ingame_name, sect_code, status, is_guest, note, signed_at, updated_at"
+        "id, event_id, guild_id, discord_id, ingame_name, sect_code, status, is_guest, is_manual_add, added_by_discord_id, note, signed_at, updated_at"
       )
       .eq("event_id", eventId)
       .order("signed_at", { ascending: true }),

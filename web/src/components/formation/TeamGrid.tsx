@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
-import { AlertCircle, AlertTriangle, CheckCircle2, Crown, SlidersHorizontal } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Crown, Loader2, Plus, SlidersHorizontal, X } from "lucide-react";
 import { SECTS, TEAM_RULES } from "@shared/constants";
 import { FormationDivisionConfig, getDivisionMode } from "@shared/divisionConfig";
 import { FormationValidationIssue, normalizeToVanSkill } from "@shared/validation";
@@ -13,6 +13,16 @@ interface TeamGridProps {
   slots: PlacedSlotState[];
   issues: FormationValidationIssue[];
   isShortRoster?: boolean;
+  canManualAdd?: boolean;
+  manualAddIds?: ReadonlySet<string>;
+  removingDiscordId?: string | null;
+  onQuickAddToSlot?: (coord: {
+    divisionIndex: number;
+    teamIndex: number;
+    slotIndex: number;
+    teamName: string;
+  }) => void;
+  onRemoveManualSignup?: (discordId: string, ingameName: string) => void;
   tapMode: boolean;
   tapSelection: TapSelection | null;
   onTapSlot: (coord: {
@@ -30,10 +40,15 @@ function SlotRow({
   slotIndex,
   placed,
   isShortRoster,
+  canManualAdd,
+  isManualAdd,
+  removing,
   tapMode,
   hasActiveTapSelection,
   isSelected,
   onTap,
+  onQuickAdd,
+  onRemoveManual,
   onEdit,
 }: {
   divisionIndex: number;
@@ -41,10 +56,15 @@ function SlotRow({
   slotIndex: number;
   placed: PlacedSlotState | undefined;
   isShortRoster?: boolean;
+  canManualAdd?: boolean;
+  isManualAdd?: boolean;
+  removing?: boolean;
   tapMode: boolean;
   hasActiveTapSelection: boolean;
   isSelected: boolean;
   onTap: () => void;
+  onQuickAdd?: () => void;
+  onRemoveManual?: () => void;
   onEdit: () => void;
 }) {
   const dropId = `slot:${divisionIndex}:${teamIndex}:${slotIndex}`;
@@ -86,9 +106,26 @@ function SlotRow({
         } ${tapMode || hasActiveTapSelection ? "cursor-pointer" : ""}`}
       >
         <span className="font-medium">Ô #{slotIndex}</span>
-        <span className={`text-[11px] ${isShortRoster ? "text-amber-400/80" : ""}`}>
-          {isShortRoster ? "Trống • Cần tuyển" : "Trống"}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className={`text-[11px] ${isShortRoster ? "text-amber-400/80" : ""}`}>
+            {isShortRoster ? "Trống • Cần tuyển" : "Trống"}
+          </span>
+          {canManualAdd && onQuickAdd && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickAdd();
+              }}
+              title="Thêm người thẳng vào ô này"
+              aria-label={`Thêm người vào ô ${slotIndex}`}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-indigo-500/30 bg-indigo-500/10 text-indigo-300 transition-colors hover:border-indigo-400 hover:bg-indigo-500/25 hover:text-white"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -136,6 +173,11 @@ function SlotRow({
             [Scrim]
           </span>
         )}
+        {isManualAdd && (
+          <span className="shrink-0 rounded-md border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200/80">
+            Thêm tay
+          </span>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
@@ -168,6 +210,26 @@ function SlotRow({
             {shortSkill}
           </span>
         )}
+        {isManualAdd && canManualAdd && onRemoveManual && (
+          <button
+            type="button"
+            disabled={removing}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRemoveManual();
+            }}
+            title="Gỡ người thêm tay"
+            aria-label={`Gỡ ${placed.ingameName}`}
+            className="rounded-md p-1 text-slate-400 transition-colors hover:bg-rose-500/20 hover:text-rose-300 disabled:opacity-40"
+          >
+            {removing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <X className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
         <button
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
@@ -190,6 +252,11 @@ export default function TeamGrid({
   slots,
   issues,
   isShortRoster = false,
+  canManualAdd = false,
+  manualAddIds,
+  removingDiscordId = null,
+  onQuickAddToSlot,
+  onRemoveManualSignup,
   tapMode,
   tapSelection,
   onTapSlot,
@@ -328,6 +395,12 @@ export default function TeamGrid({
                             slotIndex={slotIdx}
                             placed={placed}
                             isShortRoster={isShortRoster}
+                            canManualAdd={canManualAdd}
+                            isManualAdd={
+                              Boolean(placed?.isManualAdd) ||
+                              Boolean(placed && manualAddIds?.has(placed.discordId))
+                            }
+                            removing={Boolean(placed && removingDiscordId === placed.discordId)}
                             tapMode={tapMode}
                             hasActiveTapSelection={Boolean(tapSelection)}
                             isSelected={isSelected}
@@ -338,6 +411,22 @@ export default function TeamGrid({
                                 slotIndex: slotIdx,
                                 discordId: placed?.discordId ?? null,
                               })
+                            }
+                            onQuickAdd={
+                              onQuickAddToSlot
+                                ? () =>
+                                    onQuickAddToSlot({
+                                      divisionIndex: division.divisionIndex,
+                                      teamIndex: team.teamIndex,
+                                      slotIndex: slotIdx,
+                                      teamName: team.name,
+                                    })
+                                : undefined
+                            }
+                            onRemoveManual={
+                              placed && onRemoveManualSignup
+                                ? () => onRemoveManualSignup(placed.discordId, placed.ingameName)
+                                : undefined
                             }
                             onEdit={() => {
                               if (placed) onOpenSlotEditor(placed);

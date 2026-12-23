@@ -23,7 +23,7 @@ export const moBangChienCommand = new SlashCommandBuilder()
   .addChannelOption((opt) =>
     opt
       .setName("kenh_dang")
-      .setDescription("Kênh đăng bảng báo danh (mặc định dùng kênh đã /setup-bang)")
+      .setDescription("Kênh đăng bảng báo danh Bang Chiến (mặc định dùng kenh_bao_danh_bc)")
       .addChannelTypes(ChannelType.GuildText)
       .setRequired(false)
   )
@@ -59,7 +59,7 @@ export async function handleMoBangChienCommand(interaction: ChatInputCommandInte
       if (res.reason === "NO_CHANNEL") {
         await interaction.editReply({
           content:
-            "⚠️ Server chưa cấu hình kênh báo danh. Hãy dùng `/setup-bang` hoặc chọn `kenh_dang`.",
+            "⚠️ Server chưa cấu hình kênh báo danh Bang Chiến (`kenh_bao_danh_bc`). Hãy dùng `/setup-bang kenh_bao_danh_bc:...` hoặc chọn `kenh_dang`.",
         });
         return;
       }

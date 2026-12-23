@@ -18,6 +18,7 @@ import { setupBangCommand } from "./commands/setup-bang";
 import { toppvpCommand } from "./commands/toppvp";
 import { tuyenScrimCommand } from "./commands/tuyen-scrim";
 import { taoScrimCommand } from "./commands/tao-scrim";
+import { themNguoiCommand } from "./commands/them-nguoi";
 
 const commands = [
   helpCommand.toJSON(),
@@ -31,6 +32,7 @@ const commands = [
   setupBangCommand.toJSON(),
   guiBangHosoCommand.toJSON(),
   taoScrimCommand.toJSON(),
+  themNguoiCommand.toJSON(),
   tuyenScrimCommand.toJSON(),
   moBangChienCommand.toJSON(),
   chotBaoDanhCommand.toJSON(),

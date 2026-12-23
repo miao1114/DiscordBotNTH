@@ -29,6 +29,8 @@ export interface EventSignupDto {
   sect_code: SectCode;
   status: "JOIN" | "RESERVE" | "DECLINE";
   is_guest: boolean;
+  is_manual_add?: boolean;
+  added_by_discord_id?: string | null;
   note: string | null;
   signed_at: string;
 }
@@ -99,6 +101,7 @@ export interface PlacedSlotState {
   ingameName: string;
   sectCode: SectCode;
   isGuest: boolean;
+  isManualAdd?: boolean;
   assignedSkill: string | null;
   isTeamLead: boolean;
   isTowerOverflow?: boolean;
@@ -136,6 +139,7 @@ export interface PoolPlayerView {
   ingameName: string;
   sectCode: SectCode;
   isGuest: boolean;
+  isManualAdd?: boolean;
   signedAt: string;
   isLegacyReserve: boolean;
   isMainRoster: boolean;

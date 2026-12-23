@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS guilds (
   guild_name TEXT NOT NULL,
   is_whitelisted BOOLEAN NOT NULL DEFAULT FALSE,
   -- Kênh & Role cấu hình động (không hardcode)
-  signup_channel_id TEXT,          -- Kênh đăng bảng báo danh Bang Chiến / Scrim
+  signup_channel_id TEXT,          -- Kênh đăng bảng báo danh Bang Chiến cố định
+  scrim_signup_channel_id TEXT,    -- Kênh báo danh Scrim mặc định (tùy chọn; bỏ trống nếu chọn kênh mỗi lần /tao-scrim)
   guest_channel_id TEXT,           -- Kênh đăng bảng Tuyển Scrim
   leader_channel_id TEXT,          -- Kênh riêng gửi link xếp team cho Leader
   announce_channel_id TEXT,        -- Kênh công bố ảnh đội hình cuối cùng
@@ -88,6 +89,8 @@ CREATE TABLE IF NOT EXISTS event_signups (
   ),
   status TEXT NOT NULL CHECK (status IN ('JOIN', 'RESERVE', 'DECLINE')),
   is_guest BOOLEAN NOT NULL DEFAULT FALSE, -- TRUE nếu đăng ký từ bảng Tuyển Scrim
+  is_manual_add BOOLEAN NOT NULL DEFAULT FALSE, -- TRUE nếu Leader thêm tay (Web hoặc /them-nguoi)
+  added_by_discord_id TEXT,                     -- Discord ID của Leader thêm tay
   note TEXT,
   signed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

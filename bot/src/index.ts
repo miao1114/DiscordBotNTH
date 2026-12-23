@@ -21,6 +21,7 @@ import { handleBangVangCommand } from "./commands/bang-vang";
 import { handleSetupBangCommand } from "./commands/setup-bang";
 import { handleGuiBangHosoCommand } from "./commands/gui-bang-hoso";
 import { handleTaoScrimCommand } from "./commands/tao-scrim";
+import { handleThemNguoiCommand } from "./commands/them-nguoi";
 import { handleTuyenScrimCommand } from "./commands/tuyen-scrim";
 import { handleMoBangChienCommand } from "./commands/mo-bang-chien";
 import { handleChotBaoDanhCommand } from "./commands/chot-bao-danh";
@@ -145,6 +146,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
           return await handleGuiBangHosoCommand(interaction);
         case "tao-scrim":
           return await handleTaoScrimCommand(interaction);
+        case "them-nguoi":
+          return await handleThemNguoiCommand(interaction);
         case "tuyen-scrim":
           return await handleTuyenScrimCommand(interaction);
         case "mo-bang-chien":

@@ -17,6 +17,7 @@ export interface GuildConfig {
   guild_name: string;
   is_whitelisted: boolean;
   signup_channel_id: string | null;
+  scrim_signup_channel_id?: string | null;
   guest_channel_id: string | null;
   leader_channel_id: string | null;
   announce_channel_id: string | null;
@@ -71,6 +72,8 @@ export interface EventSignup {
   sect_code: SectCode;
   status: SignupStatus;
   is_guest: boolean;
+  is_manual_add?: boolean;
+  added_by_discord_id?: string | null;
   note: string | null;
   signed_at: string;
   updated_at: string;

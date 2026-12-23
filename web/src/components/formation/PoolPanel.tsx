@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
-import { ChevronDown, ChevronUp, Search, Shield, Users } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Plus, Search, Shield, Users, X } from "lucide-react";
 import { SECT_LIST, SECTS, SectCode } from "@shared/constants";
 import { FormationDivisionConfig, getDivisionShortLabel } from "@shared/divisionConfig";
 import { PoolPlayerView, TapSelection } from "./types";
@@ -13,6 +13,10 @@ interface PoolPanelProps {
   layout: FormationDivisionConfig[];
   protectMinSupportRoles: boolean;
   onToggleProtectSupport: (val: boolean) => void;
+  canManualAdd?: boolean;
+  onOpenManualAdd?: () => void;
+  onRemoveManualSignup?: (player: PoolPlayerView) => void;
+  removingDiscordId?: string | null;
   tapMode: boolean;
   tapSelection: TapSelection | null;
   onTapPoolPlayer: (discordId: string) => void;
@@ -26,13 +30,19 @@ function PoolPlayerCard({
   layout,
   tapMode,
   isSelected,
+  canManualAdd,
+  removing,
   onSelect,
+  onRemoveManual,
 }: {
   player: PoolPlayerView;
   layout: FormationDivisionConfig[];
   tapMode: boolean;
   isSelected: boolean;
+  canManualAdd?: boolean;
+  removing?: boolean;
   onSelect: () => void;
+  onRemoveManual?: () => void;
 }) {
   const sect = SECTS[player.sectCode];
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
@@ -79,6 +89,11 @@ function PoolPlayerCard({
                 [Scrim]
               </span>
             )}
+            {player.isManualAdd && (
+              <span className="shrink-0 rounded-md border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200/80">
+                Thêm tay
+              </span>
+            )}
             {player.isRoleProtected && (
               <span
                 title="Được giữ suất TV/TY tối thiểu"
@@ -97,6 +112,26 @@ function PoolPlayerCard({
           </div>
         </div>
       </div>
+      {player.isManualAdd && canManualAdd && onRemoveManual && (
+        <button
+          type="button"
+          disabled={removing}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemoveManual();
+          }}
+          title="Gỡ người thêm tay"
+          aria-label={`Gỡ ${player.ingameName}`}
+          className="shrink-0 rounded-md p-1 text-slate-400 transition-colors hover:bg-rose-500/20 hover:text-rose-300 disabled:opacity-40"
+        >
+          {removing ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <X className="h-3.5 w-3.5" />
+          )}
+        </button>
+      )}
     </div>
   );
 }
@@ -107,6 +142,10 @@ export default function PoolPanel({
   layout,
   protectMinSupportRoles,
   onToggleProtectSupport,
+  canManualAdd = false,
+  onOpenManualAdd,
+  onRemoveManualSignup,
+  removingDiscordId = null,
   tapMode,
   tapSelection,
   onTapPoolPlayer,
@@ -168,11 +207,23 @@ export default function PoolPanel({
       }`}
     >
       <div className="space-y-2.5 border-b border-gray-800 p-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-bold text-white">
             <Users className="h-4 w-4 text-indigo-400" />
             Pool chưa xếp ({allRemaining.length})
           </div>
+          {canManualAdd && onOpenManualAdd && (
+            <button
+              type="button"
+              onClick={onOpenManualAdd}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2 py-1 text-[11px] font-semibold text-indigo-100 transition-colors hover:bg-indigo-500/30"
+            >
+              <Plus className="h-3 w-3" />
+              Thêm người
+            </button>
+          )}
+        </div>
+        <div className="flex items-center justify-end">
           <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-gray-300">
             <input
               type="checkbox"
@@ -257,11 +308,16 @@ export default function PoolPanel({
                   player={p}
                   layout={layout}
                   tapMode={tapMode}
+                  canManualAdd={canManualAdd}
+                  removing={removingDiscordId === p.discordId}
                   isSelected={
                     tapSelection?.kind === "POOL" &&
                     tapSelection.discordId === p.discordId
                   }
                   onSelect={() => onTapPoolPlayer(p.discordId)}
+                  onRemoveManual={
+                    onRemoveManualSignup ? () => onRemoveManualSignup(p) : undefined
+                  }
                 />
               ))}
             </div>
@@ -284,11 +340,16 @@ export default function PoolPanel({
                   player={p}
                   layout={layout}
                   tapMode={tapMode}
+                  canManualAdd={canManualAdd}
+                  removing={removingDiscordId === p.discordId}
                   isSelected={
                     tapSelection?.kind === "POOL" &&
                     tapSelection.discordId === p.discordId
                   }
                   onSelect={() => onTapPoolPlayer(p.discordId)}
+                  onRemoveManual={
+                    onRemoveManualSignup ? () => onRemoveManualSignup(p) : undefined
+                  }
                 />
               ))}
             </div>

@@ -481,7 +481,7 @@ export function buildLeaderLockSummaryEmbed(
     if (shortage.totalMissing > 0 || shortage.hasCoreSectShortage) {
       const actionHint = hasGuestChannel
         ? `Vào Web bấm **Mở bảng Tuyển Scrim** hoặc dùng \`${shortage.suggestedCommand}\`.`
-        : `Chưa cài \`kenh_scrim\` — hãy chạy \`/setup-bang kenh_scrim:...\` rồi bấm **Mở bảng Tuyển Scrim** trên Web.`;
+        : `Chưa cài \`kenh_tuyen_scrim\` — hãy chạy \`/setup-bang kenh_tuyen_scrim:...\` rồi bấm **Mở bảng Tuyển Scrim** trên Web.`;
       fields.push({
         name: `⚠️ Scrim chưa đủ 10 team (${shortage.currentPlayers}/${shortage.requiredPlayers})`,
         value: [...shortage.summaryLines, `• 👉 ${actionHint}`].join("\n").slice(0, 1024),

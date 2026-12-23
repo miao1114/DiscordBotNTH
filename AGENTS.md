@@ -42,8 +42,13 @@
      - Luôn dùng helper chuẩn tại `shared/rosterPriority.ts` (`isCountableFormation`, tách ưu tiên 60/61+, recompute idempotent `player_synergy`).
    - KHÔNG gọi LLM API để xếp team — dùng thuật toán Constraint Solver thuần TypeScript (miễn phí, nhanh < 1s, không bao giờ sai luật).
 5. **Lịch tự động & Tuyển Scrim**:
-   - Bang Chiến mặc định: Tự động đăng bảng báo danh lúc **20:00 Thứ 4** (giờ VN `Asia/Ho_Chi_Minh`) cho trận **20:00 Thứ 7**, tự chốt danh sách lúc **17:00 Thứ 7** (và Scrim mặc định chốt lúc **17:00 cùng ngày**, có thể cấu hình theo từng guild trong bảng `guilds`).
-   - Bảng **Tuyển Scrim**: Đăng ở kênh riêng (`kenh_scrim` / `guest_channel_id`). Hiển thị số slot còn thiếu theo từng môn phái và **trừ trực tiếp real-time** khi có người bấm đăng ký; khi phái nào về `0` thì tự khóa nút phái đó. Người đăng ký từ bảng tuyển Scrim vào danh sách xếp team sẽ có nhãn `[Scrim]`.
+   - **Tách riêng 3 kênh cấu hình qua `/setup-bang`**:
+     - Kênh báo danh Bang Chiến cố định (`kenh_bao_danh_bc` / `guilds.signup_channel_id`): dùng cho auto-post Thứ 4 20:00 và `/mo-bang-chien`.
+     - Kênh báo danh Scrim mặc định (`kenh_bao_danh_scrim` / `guilds.scrim_signup_channel_id`, tùy chọn): dùng cho `/tao-scrim` khi bỏ trống `kenh_dang`; tuyệt đối KHÔNG fallback sang `guilds.signup_channel_id` hay kênh hiện tại.
+     - Kênh Tuyển Scrim (`kenh_tuyen_scrim` / `guilds.guest_channel_id`): đăng bảng tuyển khách `[Scrim]` trừ slot real-time.
+   - Bang Chiến mặc định: Tự động đăng bảng báo danh lúc **20:00 Thứ 4** (giờ VN `Asia/Ho_Chi_Minh`) cho trận **20:00 Thứ 7**, tự chốt danh sách lúc **17:00 Thứ 7** (có thể cấu hình theo từng guild trong bảng `guilds`).
+   - Scrim luôn tạo **thủ công** bằng `/tao-scrim` (KHÔNG có cron tự tạo Scrim; vẫn giữ cron tự chốt sổ lúc **17:00 cùng ngày**).
+   - Bảng **Tuyển Scrim**: Đăng ở kênh riêng (`kenh_tuyen_scrim` / `guest_channel_id`). Hiển thị số slot còn thiếu theo từng môn phái và **trừ trực tiếp real-time** khi có người bấm đăng ký; khi phái nào về `0` thì tự khóa nút phái đó. Người đăng ký từ bảng tuyển Scrim vào danh sách xếp team sẽ có nhãn `[Scrim]`.
 6. **UX trên PC & Mobile cho Web Dashboard**:
    - PC: Drag & Drop mượt giữa các Team và cột Dự bị.
    - Mobile: Bắt buộc có chế độ **Tap-to-Swap** (chạm người A -> chạm người B hoặc ô trống để đổi chỗ) để tránh xung đột với thao tác cuộn trang.

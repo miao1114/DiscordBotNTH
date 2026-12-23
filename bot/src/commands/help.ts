@@ -52,9 +52,10 @@ export async function handleHelpCommand(interaction: ChatInputCommandInteraction
       {
         name: "🛠️ Quản trị (Admin / Leader)",
         value: [
-          "• `/setup-bang` — Cài đặt kênh báo danh, kênh Scrim, kênh Leader, kênh thông báo ảnh đội hình & role bang chúng.",
+          "• `/setup-bang` — Cài đặt kênh báo danh Bang Chiến, kênh báo danh Scrim mặc định, kênh Tuyển Scrim, kênh Leader, kênh thông báo & role bang.",
           "• `/gui-bang-hoso` — Ghim bảng nút bấm đăng ký/sửa hồ sơ cố định trên kênh.",
           "• `/chuc-vu` — Gán chức vụ bang (`Bang Chúng`, `Đương Gia`, `Lead Đoàn`) cho thành viên.",
+          "• `/them-nguoi` — Thêm tay thành viên Bang Chúng (phạt -50 pts) hoặc nhập chay khách ngoài (0 pts) vào sự kiện.",
           "• `/reset-mua` — Reset sang mùa giải mới (xóa KPI PvP cũ & reset điểm Rank Bang Hội, vẫn giữ Rank cao nhất).",
           "• `/demo-dong-nguoi` — Xem trước giao diện bảng báo danh / tuyển Scrim đông người (không lưu DB).",
         ].join("\n"),

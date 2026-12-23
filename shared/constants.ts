@@ -140,3 +140,14 @@ export const GUEST_SLOT_ORDER: readonly GuestSlotKey[] = [
   "LONG_NGAM",
   "ANY_DPS",
 ] as const;
+
+export const MANUAL_DISCORD_ID_PREFIX = "manual:";
+
+export function isManualTextDiscordId(
+  discordId: string | null | undefined
+): boolean {
+  return (
+    typeof discordId === "string" &&
+    discordId.trim().startsWith(MANUAL_DISCORD_ID_PREFIX)
+  );
+}

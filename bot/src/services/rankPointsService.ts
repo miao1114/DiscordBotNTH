@@ -1,3 +1,4 @@
+import { isManualTextDiscordId } from "../../../shared/constants";
 import {
   FORMATION_RANK_SOURCE_TYPES,
   FormationRankLogInput,
@@ -398,7 +399,9 @@ async function tryInsertPointLog(params: {
 /**
  * Đối soát điểm 2 chiều (idempotent) cho 1 trận Bang Chiến / Scrim:
  * - Thành viên bang đánh chính (`formation_slots.team_index > 0`, `is_guest = false`): +200 (BC) / +100 (Scrim).
- * - Thành viên bang báo danh JOIN nhưng không vào team chính (Dự bị nhiệt tình): +50 (BC) / +25 (Scrim).
+ * - Thành viên bang bị thêm tay (`is_manual_add = true`): +150 (BC) / +50 (Scrim) (phạt -50).
+ * - Người nhập chay (`manual:*`): 0 điểm.
+ * - Thành viên bang báo danh JOIN (không thêm tay) nhưng không vào team chính (Dự bị nhiệt tình): +50 (BC) / +25 (Scrim).
  * - Thành viên từng có log nhưng bị gỡ / đánh dấu `DECLINE`: tự động thu hồi điểm cũ.
  * Chỉ đồng bộ khi formation thỏa `isCountableFormation(formation, ev.status)`.
  */
@@ -484,11 +487,9 @@ export async function awardFormationRankPoints(params: {
       .eq("is_guest", false),
     supabase
       .from("event_signups")
-      .select("discord_id")
+      .select("discord_id, status, is_guest, is_manual_add")
       .eq("event_id", formation.event_id)
-      .eq("guild_id", params.guildId)
-      .eq("status", "JOIN")
-      .eq("is_guest", false),
+      .eq("guild_id", params.guildId),
     supabase
       .from("member_rank_point_logs")
       .select("discord_id, source_type, points")
@@ -510,11 +511,39 @@ export async function awardFormationRankPoints(params: {
 
   const mainDiscordIds = ((slotRes.data ?? []) as Array<{ discord_id: string | null }>)
     .map((r) => r.discord_id)
-    .filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+    .filter(
+      (id): id is string =>
+        typeof id === "string" && id.trim().length > 0 && !isManualTextDiscordId(id)
+    );
 
-  const reserveDiscordIds = ((signupRes.data ?? []) as Array<{ discord_id: string | null }>)
-    .map((r) => r.discord_id)
-    .filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+  const signupRows = (signupRes.data ?? []) as Array<{
+    discord_id: string | null;
+    status: string | null;
+    is_guest: boolean | null;
+    is_manual_add: boolean | null;
+  }>;
+
+  const manualAddDiscordIds = signupRows
+    .filter(
+      (r) =>
+        r.is_manual_add === true &&
+        typeof r.discord_id === "string" &&
+        r.discord_id.trim().length > 0 &&
+        !isManualTextDiscordId(r.discord_id)
+    )
+    .map((r) => r.discord_id!.trim());
+
+  const reserveDiscordIds = signupRows
+    .filter(
+      (r) =>
+        r.status === "JOIN" &&
+        r.is_guest === false &&
+        r.is_manual_add !== true &&
+        typeof r.discord_id === "string" &&
+        r.discord_id.trim().length > 0 &&
+        !isManualTextDiscordId(r.discord_id)
+    )
+    .map((r) => r.discord_id!.trim());
 
   const existingLogs = (logRes.data ?? []) as FormationRankLogInput[];
 
@@ -522,6 +551,7 @@ export async function awardFormationRankPoints(params: {
     eventType: effectiveEventType,
     mainDiscordIds,
     reserveDiscordIds,
+    manualAddDiscordIds,
     existingLogs,
   });
 

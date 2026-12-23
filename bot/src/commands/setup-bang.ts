@@ -6,22 +6,30 @@ import {
   MessageFlags,
 } from "discord.js";
 import { supabase } from "../config/supabase";
+import { GuildConfig } from "../types/db";
 
 export const setupBangCommand = new SlashCommandBuilder()
   .setName("setup-bang")
-  .setDescription("[Admin/Leader] Cấu hình kênh báo danh, kênh Scrim và role cho bang")
+  .setDescription("[Admin/Leader] Cấu hình kênh Bang Chiến, Scrim và role cho bang")
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
   .addChannelOption((opt) =>
     opt
-      .setName("kenh_bao_danh")
-      .setDescription("Kênh đăng bảng báo danh Bang Chiến & Scrim")
+      .setName("kenh_bao_danh_bc")
+      .setDescription("Kênh báo danh Bang Chiến cố định")
       .addChannelTypes(ChannelType.GuildText)
       .setRequired(false)
   )
   .addChannelOption((opt) =>
     opt
-      .setName("kenh_scrim")
-      .setDescription("Kênh đăng bảng tuyển slot Scrim")
+      .setName("kenh_bao_danh_scrim")
+      .setDescription("Kênh báo danh Scrim mặc định (bỏ trống nếu chọn kênh mỗi lần tạo kèo)")
+      .addChannelTypes(ChannelType.GuildText)
+      .setRequired(false)
+  )
+  .addChannelOption((opt) =>
+    opt
+      .setName("kenh_tuyen_scrim")
+      .setDescription("Kênh đăng bảng Tuyển Scrim (tuyển thêm người ngoài khi thiếu slot)")
       .addChannelTypes(ChannelType.GuildText)
       .setRequired(false)
   )
@@ -63,60 +71,60 @@ export async function handleSetupBangCommand(interaction: ChatInputCommandIntera
     updated_at: new Date().toISOString(),
   };
 
-  const signupCh = interaction.options.getChannel("kenh_bao_danh");
-  const guestCh = interaction.options.getChannel("kenh_scrim");
+  const signupCh = interaction.options.getChannel("kenh_bao_danh_bc");
+  const scrimSignupCh = interaction.options.getChannel("kenh_bao_danh_scrim");
+  const guestCh = interaction.options.getChannel("kenh_tuyen_scrim");
   const leaderCh = interaction.options.getChannel("kenh_leader");
   const announceCh = interaction.options.getChannel("kenh_thong_bao");
   const bcRole = interaction.options.getRole("role_bang_chien");
   const leaderRole = interaction.options.getRole("role_leader");
 
-  const summary: string[] = [];
-  if (signupCh) {
-    updates.signup_channel_id = signupCh.id;
-    summary.push(`• Kênh báo danh: <#${signupCh.id}>`);
-  }
-  if (guestCh) {
-    updates.guest_channel_id = guestCh.id;
-    summary.push(`• Kênh Scrim: <#${guestCh.id}>`);
-  }
-  if (leaderCh) {
-    updates.leader_channel_id = leaderCh.id;
-    summary.push(`• Kênh Leader: <#${leaderCh.id}>`);
-  }
-  if (announceCh) {
-    updates.announce_channel_id = announceCh.id;
-    summary.push(`• Kênh thông báo ảnh đội hình: <#${announceCh.id}>`);
-  }
-  if (bcRole) {
-    updates.bc_role_id = bcRole.id;
-    summary.push(`• Role Bang Chiến: <@&${bcRole.id}>`);
-  }
-  if (leaderRole) {
-    updates.leader_role_id = leaderRole.id;
-    summary.push(`• Role Leader: <@&${leaderRole.id}>`);
-  }
+  if (signupCh) updates.signup_channel_id = signupCh.id;
+  if (scrimSignupCh) updates.scrim_signup_channel_id = scrimSignupCh.id;
+  if (guestCh) updates.guest_channel_id = guestCh.id;
+  if (leaderCh) updates.leader_channel_id = leaderCh.id;
+  if (announceCh) updates.announce_channel_id = announceCh.id;
+  if (bcRole) updates.bc_role_id = bcRole.id;
+  if (leaderRole) updates.leader_role_id = leaderRole.id;
 
-  if (summary.length === 0) {
+  if (Object.keys(updates).length === 1) {
     await interaction.editReply({
       content: "⚠️ Bạn chưa chọn tùy chọn nào để cập nhật.",
     });
     return;
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("guilds")
     .update(updates)
-    .eq("guild_id", interaction.guildId);
+    .eq("guild_id", interaction.guildId)
+    .select("*")
+    .single();
 
-  if (error) {
-    console.error("[SetupBang] Lỗi cập nhật:", error.message);
+  if (error || !data) {
+    console.error("[SetupBang] Lỗi cập nhật:", error?.message ?? "No row returned");
     await interaction.editReply({
-      content: "❌ Không thể lưu cấu hình. Kiểm tra kết nối Supabase.",
+      content:
+        "❌ Không thể lưu cấu hình. Kiểm tra kết nối Supabase (và đảm bảo đã chạy migration `migration_split_scrim_channel.sql` nếu cập nhật `kenh_bao_danh_scrim`).",
     });
     return;
   }
 
+  const cfg = data as GuildConfig;
+  const lines = [
+    "✅ Đã cập nhật cấu hình kênh & role cho bang thành công!",
+    "",
+    "**Cấu hình hiện tại:**",
+    `• Kênh báo danh Bang Chiến (\`kenh_bao_danh_bc\`): ${cfg.signup_channel_id ? `<#${cfg.signup_channel_id}>` : "Chưa đặt"}`,
+    `• Kênh báo danh Scrim mặc định (\`kenh_bao_danh_scrim\`): ${cfg.scrim_signup_channel_id ? `<#${cfg.scrim_signup_channel_id}>` : "Chưa đặt — chọn trực tiếp qua `kenh_dang` khi dùng `/tao-scrim`"}`,
+    `• Kênh Tuyển Scrim (\`kenh_tuyen_scrim\`): ${cfg.guest_channel_id ? `<#${cfg.guest_channel_id}>` : "Chưa đặt"}`,
+    `• Kênh Leader (\`kenh_leader\`): ${cfg.leader_channel_id ? `<#${cfg.leader_channel_id}>` : "Chưa đặt"}`,
+    `• Kênh Thông báo (\`kenh_thong_bao\`): ${cfg.announce_channel_id ? `<#${cfg.announce_channel_id}>` : "Chưa đặt"}`,
+    `• Role Bang Chiến (\`role_bang_chien\`): ${cfg.bc_role_id ? `<@&${cfg.bc_role_id}>` : "Chưa đặt"}`,
+    `• Role Leader (\`role_leader\`): ${cfg.leader_role_id ? `<@&${cfg.leader_role_id}>` : "Chưa đặt"}`,
+  ];
+
   await interaction.editReply({
-    content: `✅ Đã cập nhật cấu hình kênh & role cho bang thành công!\n${summary.join("\n")}`,
+    content: lines.join("\n"),
   });
 }
