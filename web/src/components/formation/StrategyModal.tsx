@@ -6,9 +6,12 @@ import {
   ArrowUp,
   BookMarked,
   Check,
+  Minus,
+  Pencil,
   Plus,
   Save,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import { SECTS } from "@shared/constants";
@@ -75,14 +78,20 @@ interface StrategyModalProps {
   onNotify?: (message: string, variant?: ToastVariant) => void;
 }
 
-const ACTIVE_INDIGO_CLS =
-  "border-indigo-400 bg-indigo-500/20 text-white font-semibold ring-2 ring-indigo-500/30";
-const ACTIVE_AMBER_CLS =
-  "border-amber-400 bg-amber-500/15 text-white font-semibold ring-2 ring-amber-500/30";
-const ACTIVE_ROSE_CLS =
-  "border-rose-400 bg-rose-500/15 text-white font-semibold ring-2 ring-rose-500/30";
-const INACTIVE_CHOICE_CLS =
-  "border-slate-700/70 bg-slate-900/70 text-slate-400 hover:border-slate-500 hover:text-slate-200";
+const ACTIVE_PRESET_CLS =
+  "border-indigo-400 bg-indigo-500/20 text-white font-semibold";
+const ACTIVE_TOWER_CLS =
+  "border-amber-400/80 bg-amber-500/15 text-amber-300 font-semibold";
+const ACTIVE_MODE_COMBAT_CLS =
+  "border-indigo-400/80 bg-indigo-500/20 text-indigo-200 font-semibold";
+const ACTIVE_DPS_REQ_CLS =
+  "border-rose-400 bg-rose-500/20 text-white font-semibold";
+const ACTIVE_DPS_PREF_CLS =
+  "border-amber-400 bg-amber-500/20 text-amber-200 font-semibold";
+const INACTIVE_TAB_CLS =
+  "border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200";
+const INACTIVE_CHIP_CLS =
+  "border-white/10 bg-slate-900/60 text-slate-400 hover:border-white/25 hover:text-slate-200";
 
 function toEditable(
   layout: FormationDivisionConfig[],
@@ -209,6 +218,8 @@ export default function StrategyModal({
   if (!isOpen) return null;
 
   const totalTeams = divisions.reduce((sum, d) => sum + d.teams.length, 0);
+  const totalSlots = totalTeams * 6;
+  const isStandardRosterSize = totalTeams === REQUIRED_TEAM_COUNT;
   const currentTowerTeamCount = divisions
     .filter((d) => d.divisionMode === "TOWER")
     .reduce((sum, d) => sum + d.teams.length, 0);
@@ -221,6 +232,8 @@ export default function StrategyModal({
           (["DEF_TOP", "DEF_MID", "DEF_BOT", "TRU", "FLEX"][idx] ?? "") &&
         d.teams.length === 2
     );
+  const isStandardTabActive = !selectedTemplateId && isStandard5DivPreset;
+  const selectedTemplate = templates.find((t) => t.id === selectedTemplateId);
 
   function countPlacedInDivision(div: EditableDivision): number {
     const oldIndices = new Set<number>(div.originalTeamMap.values());
@@ -693,153 +706,199 @@ export default function StrategyModal({
       onClick={onClose}
     >
       <div
-        className="animate-modal-in flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#121622] shadow-2xl"
+        className="animate-modal-in flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#121622] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3.5 sm:px-6">
-          <div>
-            <h2 className="text-base font-bold text-white sm:text-lg">
+        <div className="flex items-start justify-between gap-4 border-b border-white/10 px-4 py-4 sm:px-6">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold tracking-tight text-white">
               Setup Chiến thuật Đoàn
             </h2>
-            <p className="text-xs text-slate-400">
-              Tổng cộng <strong className="text-white">{divisions.length} Đoàn</strong> •{" "}
-              <strong className="text-white">{totalTeams} Team</strong> ({totalTeams * 6} chỗ)
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400">
+              <span>
+                Tổng cộng{" "}
+                <strong className="font-semibold text-slate-100">
+                  {divisions.length} Đoàn
+                </strong>
+              </span>
+              <span className="text-slate-600" aria-hidden="true">
+                •
+              </span>
+              <span>
+                <strong className="font-semibold text-slate-100">
+                  {totalTeams} Team
+                </strong>{" "}
+                ({totalSlots} chỗ)
+              </span>
+              <span className="text-slate-600" aria-hidden="true">
+                •
+              </span>
+              <span
+                className={`font-medium ${
+                  isStandardRosterSize ? "text-emerald-400" : "text-amber-400"
+                }`}
+              >
+                {isStandardRosterSize
+                  ? `Đạt chuẩn ${totalSlots}/60 người`
+                  : `Lệch chuẩn ${totalSlots}/60 người`}
+              </span>
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+            className="shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
-          {/* Chọn nhanh Preset & Template đã lưu */}
-          <div className="space-y-3 rounded-xl border border-white/[0.08] bg-slate-950/50 p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Chọn nhanh Preset hoặc Chiến thuật mẫu của bang
-            </div>
+        <div className="flex-1 space-y-6 overflow-y-auto overflow-x-hidden p-4 sm:p-6">
+          {/* Cấu hình chiến thuật chung */}
+          <section className="space-y-2.5">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Cấu hình chiến thuật chung
+            </h3>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                aria-pressed={isStandard5DivPreset}
-                onClick={handleApplyStandardPreset}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition-all duration-150 ${
-                  isStandard5DivPreset ? ACTIVE_INDIGO_CLS : INACTIVE_CHOICE_CLS
-                }`}
-              >
-                {isStandard5DivPreset && (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
-                )}
-                <span>🏯 Chuẩn 5 Đoàn (2 Trụ · 10 Team)</span>
-              </button>
+            <div className="grid grid-cols-1 gap-4 rounded-xl border border-white/10 bg-[#171c2b]/60 p-4 lg:grid-cols-2">
+              {/* Bên trái: Mẫu chiến thuật (Presets) */}
+              <div className="min-w-0">
+                <div className="mb-2 text-xs font-medium text-slate-300">
+                  Mẫu chiến thuật (Presets)
+                </div>
+                <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-slate-900/70 p-1">
+                  <button
+                    type="button"
+                    aria-pressed={isStandardTabActive}
+                    onClick={handleApplyStandardPreset}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-all duration-150 ${
+                      isStandardTabActive ? ACTIVE_PRESET_CLS : INACTIVE_TAB_CLS
+                    }`}
+                  >
+                    {isStandardTabActive && (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+                    )}
+                    <span>Chuẩn 5 Đoàn (2 Trụ · 10 Team)</span>
+                  </button>
 
-              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-white/[0.08] bg-slate-900/50 px-2.5 py-1">
-                <span className="text-xs font-medium text-slate-300">
-                  🗼 Team Trụ:
-                </span>
-                {QUICK_TOWER_TEAM_OPTIONS.map((n) => {
-                  const active = currentTowerTeamCount === n;
-                  return (
-                    <button
-                      key={n}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleRebalanceTowerCount(n)}
-                      className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition-all duration-150 ${
-                        active ? ACTIVE_AMBER_CLS : INACTIVE_CHOICE_CLS
-                      }`}
-                    >
-                      {active && (
-                        <Check className="h-3 w-3 shrink-0 text-amber-300" />
-                      )}
-                      <span>{n} Trụ</span>
-                    </button>
-                  );
-                })}
+                  {templates.map((tpl) => {
+                    const active = selectedTemplateId === tpl.id;
+                    return (
+                      <div
+                        key={tpl.id}
+                        className="group relative inline-flex max-w-full"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handleApplyTemplate(tpl)}
+                          className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-all duration-150 ${
+                            active ? ACTIVE_PRESET_CLS : INACTIVE_TAB_CLS
+                          }`}
+                        >
+                          {active ? (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+                          ) : (
+                            <BookMarked className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                          )}
+                          <span className="truncate">{tpl.name}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteTemplate(tpl);
+                          }}
+                          title={`Xóa mẫu "${tpl.name}"`}
+                          aria-label={`Xóa mẫu ${tpl.name}`}
+                          className="pointer-events-none absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-white/15 bg-slate-800 text-slate-300 opacity-0 shadow-sm transition-all hover:border-rose-400 hover:bg-rose-500 hover:text-white focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
 
-            {templates.length > 0 && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {templates.map((tpl) => {
-                  const active = selectedTemplateId === tpl.id;
-                  return (
-                    <div
-                      key={tpl.id}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition-all duration-150 ${
-                        active ? ACTIVE_INDIGO_CLS : INACTIVE_CHOICE_CLS
-                      }`}
-                    >
+              {/* Bên phải: Số Team Trụ */}
+              <div className="min-w-0">
+                <div className="mb-2 text-xs font-medium text-slate-300">
+                  Số Team Trụ
+                </div>
+                <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-slate-900/70 p-1 sm:flex-nowrap">
+                  {QUICK_TOWER_TEAM_OPTIONS.map((n) => {
+                    const active = currentTowerTeamCount === n;
+                    return (
                       <button
+                        key={n}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => handleApplyTemplate(tpl)}
-                        className="flex items-center gap-1.5"
+                        onClick={() => handleRebalanceTowerCount(n)}
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs transition-all duration-150 ${
+                          active ? ACTIVE_TOWER_CLS : INACTIVE_TAB_CLS
+                        }`}
                       >
-                        {active ? (
-                          <Check className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
-                        ) : (
-                          <BookMarked className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        {active && (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                         )}
-                        <span>{tpl.name}</span>
+                        <span>{n === 2 ? "2 Trụ (Khuyên dùng)" : `${n} Trụ`}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTemplate(tpl)}
-                        title="Xóa mẫu"
-                        className="ml-1 rounded p-0.5 text-slate-400 transition-colors hover:bg-rose-500/20 hover:text-rose-300"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            )}
-          </div>
+            </div>
+          </section>
 
-          {/* Danh sách các Đoàn */}
-          <div className="space-y-3">
+          {/* Danh sách đoàn chiến thuật */}
+          <section className="space-y-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Danh sách đoàn chiến thuật
+            </h3>
+
             {divisions.map((div, dIdx) => {
               const isTower = div.divisionMode === "TOWER";
               return (
                 <div
                   key={div.uid}
-                  className="rounded-xl border border-white/[0.08] bg-slate-900/40 p-3.5"
+                  className="space-y-3.5 rounded-xl border border-white/10 bg-[#171c2b]/80 p-4"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                      <span className="rounded-md bg-indigo-500/20 px-2 py-0.5 text-xs font-bold text-indigo-300">
+                  {/* Hàng 1: Định danh & Điều khiển Đoàn */}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+                      <span className="shrink-0 rounded-md border border-indigo-400/25 bg-indigo-500/15 px-2.5 py-1 text-xs font-semibold text-indigo-300">
                         Đoàn {dIdx + 1}
                       </span>
-                      <input
-                        type="text"
-                        value={div.name}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setDivisions((prev) =>
-                            prev.map((item) =>
-                              item.uid === div.uid ? { ...item, name: val } : item
-                            )
-                          );
-                        }}
-                        className="min-w-[160px] flex-1 rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-sm font-semibold text-white outline-none transition-colors focus:border-indigo-400"
-                      />
-                      <span className="text-[11px] text-slate-500">
+                      <div className="relative flex min-w-[170px] max-w-[260px] flex-1 items-center">
+                        <input
+                          type="text"
+                          value={div.name}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDivisions((prev) =>
+                              prev.map((item) =>
+                                item.uid === div.uid
+                                  ? { ...item, name: val }
+                                  : item
+                              )
+                            );
+                          }}
+                          className="w-full rounded-lg border border-white/10 bg-slate-900/60 py-1.5 pl-3 pr-8 text-sm font-semibold text-white outline-none transition-colors hover:border-white/20 focus:border-indigo-400 focus:bg-slate-950/90"
+                        />
+                        <Pencil className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-slate-500" />
+                      </div>
+                      <span className="shrink-0 rounded-md border border-white/[0.06] bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] text-slate-500">
                         {div.divisionKey}
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {/* Segmented control: Đánh / Trụ */}
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {/* Segmented pill: Đánh / Trụ */}
                       <div
-                        className="inline-flex rounded-lg border border-slate-700/70 bg-slate-950/70 p-0.5"
+                        className="inline-flex items-center rounded-lg border border-white/10 bg-slate-900/80 p-0.5"
                         role="group"
                         aria-label="Chế độ Đoàn"
                       >
@@ -855,13 +914,15 @@ export default function StrategyModal({
                               )
                             )
                           }
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition-all duration-150 ${
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition-all duration-150 ${
                             !isTower
-                              ? ACTIVE_INDIGO_CLS
+                              ? ACTIVE_MODE_COMBAT_CLS
                               : "border-transparent text-slate-400 hover:text-slate-200"
                           }`}
                         >
-                          {!isTower && <Check className="h-3 w-3 text-indigo-300" />}
+                          {!isTower && (
+                            <Check className="h-3 w-3 shrink-0 text-indigo-300" />
+                          )}
                           Đánh
                         </button>
                         <button
@@ -876,49 +937,61 @@ export default function StrategyModal({
                               )
                             )
                           }
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition-all duration-150 ${
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition-all duration-150 ${
                             isTower
-                              ? ACTIVE_AMBER_CLS
+                              ? ACTIVE_TOWER_CLS
                               : "border-transparent text-slate-400 hover:text-slate-200"
                           }`}
                         >
-                          {isTower && <Check className="h-3 w-3 text-amber-300" />}
+                          {isTower && (
+                            <Check className="h-3 w-3 shrink-0 text-amber-300" />
+                          )}
                           Trụ
                         </button>
                       </div>
 
-                      {/* Segmented control: Số Team 0..6 */}
-                      <div className="flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-950/70 px-1.5 py-0.5">
-                        <span className="pr-1 text-[11px] text-slate-400">
-                          Team:
+                      {/* Stepper gọn số lượng Team */}
+                      <div
+                        className="inline-flex items-center rounded-lg border border-white/10 bg-slate-900/80 p-0.5"
+                        role="group"
+                        aria-label={`Số team của ${div.name}`}
+                      >
+                        <button
+                          type="button"
+                          disabled={div.teams.length <= 0}
+                          onClick={() =>
+                            handleChangeTeamCount(div.uid, div.teams.length - 1)
+                          }
+                          aria-label="Giảm số team"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="min-w-[66px] px-2 text-center text-xs font-semibold tabular-nums text-white">
+                          {div.teams.length} Team
                         </span>
-                        {[0, 1, 2, 3, 4, 5, 6].map((n) => {
-                          const active = div.teams.length === n;
-                          return (
-                            <button
-                              key={n}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => handleChangeTeamCount(div.uid, n)}
-                              className={`min-w-[24px] rounded border px-1.5 py-0.5 text-[11px] transition-all duration-150 ${
-                                active
-                                  ? ACTIVE_INDIGO_CLS
-                                  : "border-transparent text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                              }`}
-                            >
-                              {n}
-                            </button>
-                          );
-                        })}
+                        <button
+                          type="button"
+                          disabled={div.teams.length >= 6}
+                          onClick={() =>
+                            handleChangeTeamCount(div.uid, div.teams.length + 1)
+                          }
+                          aria-label="Tăng số team"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-300 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
                       </div>
 
-                      <div className="flex items-center gap-1">
+                      {/* Di chuyển & Xóa đoàn */}
+                      <div className="flex items-center gap-1 border-l border-white/10 pl-2.5">
                         <button
                           type="button"
                           onClick={() => handleMoveDivision(dIdx, -1)}
                           disabled={dIdx === 0}
-                          className="rounded-lg border border-slate-700/70 bg-slate-900/70 p-1.5 text-slate-400 transition-colors hover:border-slate-500 hover:text-white disabled:opacity-30"
+                          className="rounded-lg border border-white/10 bg-slate-900/60 p-1.5 text-slate-400 transition-colors hover:border-white/25 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
                           title="Đưa lên"
+                          aria-label="Đưa đoàn lên"
                         >
                           <ArrowUp className="h-3.5 w-3.5" />
                         </button>
@@ -926,16 +999,18 @@ export default function StrategyModal({
                           type="button"
                           onClick={() => handleMoveDivision(dIdx, 1)}
                           disabled={dIdx === divisions.length - 1}
-                          className="rounded-lg border border-slate-700/70 bg-slate-900/70 p-1.5 text-slate-400 transition-colors hover:border-slate-500 hover:text-white disabled:opacity-30"
+                          className="rounded-lg border border-white/10 bg-slate-900/60 p-1.5 text-slate-400 transition-colors hover:border-white/25 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
                           title="Đưa xuống"
+                          aria-label="Đưa đoàn xuống"
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteDivision(div.uid)}
-                          className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-400 transition-colors hover:bg-rose-500/20"
+                          className="rounded-lg border border-white/10 bg-slate-900/60 p-1.5 text-slate-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-400"
                           title="Xóa đoàn"
+                          aria-label="Xóa đoàn"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -943,253 +1018,297 @@ export default function StrategyModal({
                     </div>
                   </div>
 
-                  {/* Tên từng Team */}
-                  {div.teams.length > 0 && (
-                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {/* Hàng 2: Danh sách các Team con */}
+                  {div.teams.length > 0 ? (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                       {div.teams.map((team, tIdx) => (
-                        <input
-                          key={team.uid}
-                          type="text"
-                          value={team.name}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setDivisions((prev) =>
-                              prev.map((d) =>
-                                d.uid === div.uid
-                                  ? {
-                                      ...d,
-                                      teams: d.teams.map((t, i) =>
-                                        i === tIdx ? { ...t, name: val } : t
-                                      ),
-                                    }
-                                  : d
-                              )
-                            );
-                          }}
-                          className="rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 text-xs text-slate-200 outline-none transition-colors focus:border-indigo-400"
-                          placeholder={`Tên Team ${tIdx + 1}`}
-                        />
+                        <div key={team.uid} className="relative flex items-center">
+                          <Users className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-500" />
+                          <input
+                            type="text"
+                            value={team.name}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDivisions((prev) =>
+                                prev.map((d) =>
+                                  d.uid === div.uid
+                                    ? {
+                                        ...d,
+                                        teams: d.teams.map((t, i) =>
+                                          i === tIdx ? { ...t, name: val } : t
+                                        ),
+                                      }
+                                    : d
+                                )
+                              );
+                            }}
+                            className="w-full rounded-lg border border-white/10 bg-slate-900/60 py-1.5 pl-8 pr-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-white/20 focus:border-indigo-400 focus:bg-slate-950/90"
+                            placeholder={`Team ${tIdx + 1}`}
+                          />
+                        </div>
                       ))}
+                    </div>
+                  ) : (
+                    <div className="text-xs italic text-slate-500">
+                      Đoàn này hiện có 0 Team (tạm ẩn khỏi sơ đồ)
                     </div>
                   )}
 
-                  {/* Quy tắc DPS Bắt buộc & Ưu tiên */}
-                  <div className="mt-3 grid gap-3 border-t border-white/[0.06] pt-3 sm:grid-cols-2">
-                    {(["required", "preferred"] as const).map((kind) => {
-                      const rules =
-                        kind === "required"
-                          ? div.requiredDps
-                          : div.preferredDps;
-                      const isReq = kind === "required";
+                  {/* Hàng 3: Yêu cầu đội hình & ưu tiên */}
+                  <div className="space-y-2.5 border-t border-white/[0.08] pt-3.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Yêu cầu đội hình &amp; ưu tiên
+                    </div>
 
-                      return (
-                        <div key={kind} className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span
-                              className={`text-[11px] font-semibold ${
-                                isReq ? "text-rose-300" : "text-amber-300"
-                              }`}
-                            >
-                              {isReq
-                                ? "DPS Bắt buộc (lỗi đỏ)"
-                                : "DPS Ưu tiên (cảnh báo vàng)"}
-                            </span>
-                            <span className="text-[10px] text-slate-500">
-                              Chạm phái để bật/tắt
-                            </span>
-                          </div>
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                      {(["required", "preferred"] as const).map((kind) => {
+                        const rules =
+                          kind === "required"
+                            ? div.requiredDps
+                            : div.preferredDps;
+                        const isReq = kind === "required";
 
-                          {/* Chip chọn nhanh 6 phái DPS */}
-                          <div className="flex flex-wrap gap-1.5">
-                            {DPS_SECT_CODES.map((code) => {
-                              const active = rules.some(
-                                (r) => r.sectCode === code
-                              );
-                              const sect = SECTS[code];
-                              return (
-                                <button
-                                  key={code}
-                                  type="button"
-                                  aria-pressed={active}
-                                  onClick={() =>
-                                    handleToggleDpsSect(div.uid, kind, code)
-                                  }
-                                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] transition-all duration-150 ${
-                                    active
-                                      ? isReq
-                                        ? ACTIVE_ROSE_CLS
-                                        : ACTIVE_AMBER_CLS
-                                      : INACTIVE_CHOICE_CLS
-                                  }`}
-                                >
-                                  {active && (
-                                    <Check
-                                      className={`h-3 w-3 shrink-0 ${
-                                        isReq
-                                          ? "text-rose-300"
-                                          : "text-amber-300"
-                                      }`}
-                                    />
-                                  )}
-                                  <img
-                                    src={`/icons/${sect.iconFile}`}
-                                    alt={sect.shortName}
-                                    className="h-3.5 w-3.5 shrink-0 object-contain"
-                                  />
-                                  <span>{sect.shortName}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
+                        return (
+                          <div
+                            key={kind}
+                            className={`space-y-2.5 rounded-lg border p-3 ${
+                              isReq
+                                ? "border-rose-500/25 bg-rose-500/[0.04]"
+                                : "border-amber-500/25 bg-amber-500/[0.04]"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`h-2 w-2 shrink-0 rounded-full ${
+                                  isReq ? "bg-rose-400" : "bg-amber-400"
+                                }`}
+                              />
+                              <span
+                                className={`text-[11px] font-bold uppercase tracking-wide ${
+                                  isReq ? "text-rose-300" : "text-amber-300"
+                                }`}
+                              >
+                                {isReq ? "DPS Bắt buộc" : "DPS Ưu tiên"}
+                              </span>
+                              <span
+                                className={`text-[11px] ${
+                                  isReq
+                                    ? "text-rose-300/70"
+                                    : "text-amber-300/70"
+                                }`}
+                              >
+                                {isReq
+                                  ? "(Lỗi đỏ nếu thiếu)"
+                                  : "(Cảnh báo vàng)"}
+                              </span>
+                            </div>
 
-                          {/* Chi tiết số lượng & phạm vi của các rule đang bật */}
-                          {rules.length > 0 && (
-                            <div className="space-y-1.5">
-                              {rules.map((rule, rIdx) => {
-                                const sect = SECTS[rule.sectCode];
-                                const isPerTeam = rule.scope === "PER_TEAM";
+                            {/* Dòng 1: Chip chọn 6 phái DPS */}
+                            <div className="flex flex-wrap gap-1.5">
+                              {DPS_SECT_CODES.map((code) => {
+                                const active = rules.some(
+                                  (r) => r.sectCode === code
+                                );
+                                const sect = SECTS[code];
                                 return (
-                                  <div
-                                    key={`${rule.sectCode}-${rIdx}`}
-                                    className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-slate-800 bg-slate-950/70 px-2 py-1"
+                                  <button
+                                    key={code}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                      handleToggleDpsSect(div.uid, kind, code)
+                                    }
+                                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition-all duration-150 ${
+                                      active
+                                        ? isReq
+                                          ? ACTIVE_DPS_REQ_CLS
+                                          : ACTIVE_DPS_PREF_CLS
+                                        : INACTIVE_CHIP_CLS
+                                    }`}
                                   >
-                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-200">
-                                      <img
-                                        src={`/icons/${sect.iconFile}`}
-                                        alt={sect.shortName}
-                                        className="h-3.5 w-3.5 object-contain"
+                                    {active && (
+                                      <Check
+                                        className={`h-3 w-3 shrink-0 ${
+                                          isReq
+                                            ? "text-rose-300"
+                                            : "text-amber-300"
+                                        }`}
                                       />
-                                      {sect.name}
-                                    </span>
-
-                                    <div className="flex items-center gap-1.5">
-                                      <div className="flex items-center gap-1">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleUpdateDpsRule(
-                                              div.uid,
-                                              kind,
-                                              rIdx,
-                                              {
-                                                count: Math.max(
-                                                  1,
-                                                  rule.count - 1
-                                                ),
-                                              }
-                                            )
-                                          }
-                                          className="h-5 w-5 rounded border border-slate-700 bg-slate-900 text-[11px] text-slate-300 hover:border-slate-500 hover:text-white"
-                                        >
-                                          −
-                                        </button>
-                                        <span className="w-5 text-center text-[11px] font-semibold text-white">
-                                          {rule.count}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleUpdateDpsRule(
-                                              div.uid,
-                                              kind,
-                                              rIdx,
-                                              {
-                                                count: Math.min(
-                                                  20,
-                                                  rule.count + 1
-                                                ),
-                                              }
-                                            )
-                                          }
-                                          className="h-5 w-5 rounded border border-slate-700 bg-slate-900 text-[11px] text-slate-300 hover:border-slate-500 hover:text-white"
-                                        >
-                                          +
-                                        </button>
-                                      </div>
-
-                                      <div className="inline-flex rounded-md border border-slate-700/70 bg-slate-900/70 p-0.5">
-                                        <button
-                                          type="button"
-                                          aria-pressed={isPerTeam}
-                                          onClick={() =>
-                                            handleUpdateDpsRule(
-                                              div.uid,
-                                              kind,
-                                              rIdx,
-                                              { scope: "PER_TEAM" }
-                                            )
-                                          }
-                                          className={`rounded px-1.5 py-0.5 text-[10px] transition-all duration-150 ${
-                                            isPerTeam
-                                              ? "bg-indigo-500/25 font-semibold text-white"
-                                              : "text-slate-400 hover:text-slate-200"
-                                          }`}
-                                        >
-                                          Mỗi Team
-                                        </button>
-                                        <button
-                                          type="button"
-                                          aria-pressed={!isPerTeam}
-                                          onClick={() =>
-                                            handleUpdateDpsRule(
-                                              div.uid,
-                                              kind,
-                                              rIdx,
-                                              { scope: "PER_DIVISION" }
-                                            )
-                                          }
-                                          className={`rounded px-1.5 py-0.5 text-[10px] transition-all duration-150 ${
-                                            !isPerTeam
-                                              ? "bg-indigo-500/25 font-semibold text-white"
-                                              : "text-slate-400 hover:text-slate-200"
-                                          }`}
-                                        >
-                                          Cả Đoàn
-                                        </button>
-                                      </div>
-
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleRemoveDpsRule(
-                                            div.uid,
-                                            kind,
-                                            rIdx
-                                          )
-                                        }
-                                        className="rounded p-0.5 text-slate-500 transition-colors hover:text-rose-400"
-                                        title="Xóa điều kiện"
-                                      >
-                                        <X className="h-3.5 w-3.5" />
-                                      </button>
-                                    </div>
-                                  </div>
+                                    )}
+                                    <img
+                                      src={`/icons/${sect.iconFile}`}
+                                      alt={sect.shortName}
+                                      className="h-3.5 w-3.5 shrink-0 object-contain"
+                                    />
+                                    <span>{sect.shortName}</span>
+                                  </button>
                                 );
                               })}
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
+
+                            {/* Dòng 2: Tinh chỉnh số lượng & phạm vi cho phái đang chọn */}
+                            {rules.length > 0 && (
+                              <div className="space-y-1.5">
+                                {rules.map((rule, rIdx) => {
+                                  const sect = SECTS[rule.sectCode];
+                                  const isPerTeam = rule.scope === "PER_TEAM";
+                                  return (
+                                    <div
+                                      key={`${rule.sectCode}-${rIdx}`}
+                                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-slate-950/60 px-2.5 py-1.5 sm:flex-nowrap"
+                                    >
+                                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                                        <img
+                                          src={`/icons/${sect.iconFile}`}
+                                          alt={sect.shortName}
+                                          className="h-3.5 w-3.5 shrink-0 object-contain"
+                                        />
+                                        <span className="truncate text-xs text-slate-400">
+                                          Môn phái:{" "}
+                                          <strong className="font-semibold text-slate-100">
+                                            {sect.name}
+                                          </strong>
+                                        </span>
+                                      </span>
+
+                                      <div className="flex shrink-0 items-center gap-1.5">
+                                        <div className="inline-flex items-center rounded-md border border-white/10 bg-slate-900/90">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleUpdateDpsRule(
+                                                div.uid,
+                                                kind,
+                                                rIdx,
+                                                {
+                                                  count: Math.max(
+                                                    1,
+                                                    rule.count - 1
+                                                  ),
+                                                }
+                                              )
+                                            }
+                                            aria-label="Giảm số lượng"
+                                            className="inline-flex h-6 w-6 items-center justify-center rounded-l-md text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+                                          >
+                                            <Minus className="h-3 w-3" />
+                                          </button>
+                                          <span className="w-6 text-center text-xs font-semibold tabular-nums text-white">
+                                            {rule.count}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleUpdateDpsRule(
+                                                div.uid,
+                                                kind,
+                                                rIdx,
+                                                {
+                                                  count: Math.min(
+                                                    20,
+                                                    rule.count + 1
+                                                  ),
+                                                }
+                                              )
+                                            }
+                                            aria-label="Tăng số lượng"
+                                            className="inline-flex h-6 w-6 items-center justify-center rounded-r-md text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+                                          >
+                                            <Plus className="h-3 w-3" />
+                                          </button>
+                                        </div>
+
+                                        <div className="inline-flex shrink-0 items-center rounded-md border border-white/10 bg-slate-900/90 p-0.5">
+                                          <button
+                                            type="button"
+                                            aria-pressed={isPerTeam}
+                                            onClick={() =>
+                                              handleUpdateDpsRule(
+                                                div.uid,
+                                                kind,
+                                                rIdx,
+                                                { scope: "PER_TEAM" }
+                                              )
+                                            }
+                                            className={`whitespace-nowrap rounded px-2 py-0.5 text-[11px] transition-all duration-150 ${
+                                              isPerTeam
+                                                ? "bg-indigo-500/25 font-semibold text-white"
+                                                : "text-slate-400 hover:text-slate-200"
+                                            }`}
+                                          >
+                                            Mỗi Team
+                                          </button>
+                                          <button
+                                            type="button"
+                                            aria-pressed={!isPerTeam}
+                                            onClick={() =>
+                                              handleUpdateDpsRule(
+                                                div.uid,
+                                                kind,
+                                                rIdx,
+                                                { scope: "PER_DIVISION" }
+                                              )
+                                            }
+                                            className={`whitespace-nowrap rounded px-2 py-0.5 text-[11px] transition-all duration-150 ${
+                                              !isPerTeam
+                                                ? "bg-indigo-500/25 font-semibold text-white"
+                                                : "text-slate-400 hover:text-slate-200"
+                                            }`}
+                                          >
+                                            Cả Đoàn
+                                          </button>
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleRemoveDpsRule(
+                                              div.uid,
+                                              kind,
+                                              rIdx
+                                            )
+                                          }
+                                          className="rounded p-1 text-slate-500 transition-colors hover:bg-rose-500/15 hover:text-rose-400"
+                                          title="Xóa điều kiện"
+                                          aria-label="Xóa điều kiện"
+                                        >
+                                          <X className="h-3.5 w-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               );
             })}
-          </div>
+          </section>
 
           {/* Thêm đoàn tự đặt tên */}
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-slate-700/80 bg-slate-900/30 p-3">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-white/15 bg-slate-900/30 p-3">
             <input
               type="text"
               value={newDivName}
               onChange={(e) => setNewDivName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAddDivision();
+                }
+              }}
               placeholder="VD: Đoàn Ép Cổng, Đoàn Cướp Cờ..."
-              className="min-w-[200px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white outline-none focus:border-indigo-400"
+              className="min-w-[200px] flex-1 rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-sm text-white placeholder:text-slate-500 outline-none transition-colors focus:border-indigo-400"
             />
             <button
               type="button"
               onClick={handleAddDivision}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/[0.12]"
             >
               <Plus className="h-4 w-4" />
               Thêm đoàn mới
@@ -1197,9 +1316,9 @@ export default function StrategyModal({
           </div>
 
           {/* Lưu thành Chiến thuật mẫu */}
-          <div className="space-y-2 rounded-xl border border-white/[0.08] bg-slate-900/50 p-3.5">
-            <div className="text-xs font-semibold text-slate-300">
-              Lưu thành Chiến thuật mẫu cho bang (dùng lại cho các tuần sau)
+          <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#171c2b]/60 p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Lưu thành Chiến thuật mẫu cho bang
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -1207,26 +1326,37 @@ export default function StrategyModal({
                 value={templateName}
                 onChange={(e) => setTemplateName(e.target.value)}
                 placeholder="Tên mẫu (VD: Chiến thuật Def 2-2-2)"
-                className="min-w-[200px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white outline-none focus:border-indigo-400"
+                className="min-w-[200px] flex-1 rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none transition-colors focus:border-indigo-400"
               />
               <button
                 type="button"
                 disabled={savingTemplate}
                 onClick={() => void handleSaveTemplate(false)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition-colors hover:bg-indigo-500/30 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-3 py-2 text-xs font-semibold text-indigo-200 transition-colors hover:bg-indigo-500/25 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
                 Lưu mẫu mới
               </button>
-              {selectedTemplateId && (
-                <button
-                  type="button"
-                  disabled={savingTemplate}
-                  onClick={() => void handleSaveTemplate(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/30 disabled:opacity-50"
-                >
-                  Cập nhật mẫu đang chọn
-                </button>
+              {selectedTemplate && (
+                <>
+                  <button
+                    type="button"
+                    disabled={savingTemplate}
+                    onClick={() => void handleSaveTemplate(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
+                  >
+                    Cập nhật mẫu đang chọn
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTemplate(selectedTemplate)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-slate-900/60 px-2.5 py-2 text-xs text-slate-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-400"
+                    title={`Xóa mẫu "${selectedTemplate.name}"`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Xóa mẫu</span>
+                  </button>
+                </>
               )}
             </div>
             {templateMessage && (
@@ -1235,7 +1365,7 @@ export default function StrategyModal({
           </div>
 
           <div className="rounded-lg border border-white/[0.06] bg-slate-950/60 px-3 py-2 text-[11px] text-slate-400">
-            💡 Thứ tự ưu tiên Auto-Solver (GĐ3):{" "}
+            Thứ tự ưu tiên Auto-Solver (GĐ3):{" "}
             <strong className="text-slate-200">
               Quen đi Đoàn đó &gt; Nhóm cố định (static_groups) &gt; Lịch sử đi cùng (player_synergy)
             </strong>
@@ -1243,33 +1373,33 @@ export default function StrategyModal({
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/[0.08] bg-[#0e121d] px-4 py-3 sm:px-6">
+        {/* Footer cố định */}
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-white/10 bg-[#121622] px-4 py-3.5 sm:px-6 sm:py-4">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+            className="rounded-lg border border-white/10 bg-transparent px-4 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white"
           >
             Hủy
           </button>
           <button
             type="button"
             onClick={handleApply}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-400/50 bg-indigo-500/20 px-4 py-2 text-xs font-semibold text-indigo-100 transition-colors hover:bg-indigo-500/30"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-white/25 hover:bg-white/[0.08]"
           >
             <Check className="h-4 w-4" />
             Chỉ áp dụng trận này
           </button>
           <button
             type="button"
-            disabled={savingDefault || totalTeams !== REQUIRED_TEAM_COUNT}
+            disabled={savingDefault || !isStandardRosterSize}
             onClick={() => void handleSaveAsNewDefault()}
             title={
-              totalTeams !== REQUIRED_TEAM_COUNT
+              !isStandardRosterSize
                 ? "Cần đủ 10 team để lưu làm mặc định"
                 : "Lưu làm bố cục mặc định cho các trận sau"
             }
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-indigo-500/20 transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Save className="h-4 w-4" />
             Lưu làm mặc định mới
