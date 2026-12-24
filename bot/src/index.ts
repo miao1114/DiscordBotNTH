@@ -174,7 +174,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
       if (id.startsWith("pnth_edit:")) {
         return await handlePnthEditButton(interaction);
       }
-      if (id.startsWith("kpi_approve:") || id.startsWith("kpi_reject:")) {
+      if (
+        id.startsWith("kpi_approve:") ||
+        id.startsWith("kpi_reject:") ||
+        id.startsWith("kpi_reject_lock:")
+      ) {
         return await handleKpiReviewButton(interaction);
       }
       if (id.startsWith("reset_mua_confirm:") || id.startsWith("reset_mua_cancel:")) {

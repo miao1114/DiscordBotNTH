@@ -164,6 +164,7 @@ export interface PvpKpiRecord {
   pending_channel_id: string | null;
   pending_message_id: string | null;
   approved_by_discord_id: string | null;
+  kpi_cooldown_until?: string | null;
   updated_at: string;
 }
 
