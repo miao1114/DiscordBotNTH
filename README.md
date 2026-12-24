@@ -108,6 +108,14 @@ DiscordBotNTH-Base/
 
 ---
 
+## v1.1: Lịch sử trận & Bản đồ chiến thuật
+
+1. Chạy `supabase/migration_match_results.sql` và `supabase/migration_tactical_maps.sql` trong SQL Editor.
+2. Web cần `NEXT_PUBLIC_SUPABASE_URL` và `NEXT_PUBLIC_SUPABASE_ANON_KEY` (Realtime cho phòng xem).
+3. Bản đồ: nút **Bản đồ chiến thuật** trong trang đội hình; tập thử ở `/demo/map`.
+
+---
+
 ## Tính năng chính (GĐ1 – GĐ2)
 
 - **Discord Bot (GĐ1):** `/hoso` + bảng ghim, báo danh Bang Chiến / Scrim (**3 nút**: Tham gia / Vắng mặt / Đổi phái trận này, nhận toàn bộ `#61+`), `/tuyen-scrim` trừ slot real-time (chỉ cho sự kiện Scrim), auto cron Thứ 4 20:00 & chốt 17:00.

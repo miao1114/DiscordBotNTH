@@ -3,6 +3,7 @@ import { SECTS, SectCode } from "@shared/constants";
 import { verifyLeaderAccessForGuild } from "@/lib/discordAuth";
 import { getSessionFromCookies } from "@/lib/session";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { MATCH_BUCKET, MatchOutcome, MatchResultDto } from "@/lib/matchResult";
 
 export async function GET(req: NextRequest) {
   const session = await getSessionFromCookies();
@@ -116,6 +117,30 @@ export async function GET(req: NextRequest) {
     formationByEvent.set(f.event_id, f);
   }
 
+  // Chưa chạy migration thì danh sách vẫn hiện, chỉ không có kết quả
+  const { data: resultRows, error: resultErr } = await supabase
+    .from("match_results")
+    .select("event_id, result, opponent_name, notes, screenshot_path")
+    .in("event_id", eventIds);
+  if (resultErr) console.error("[EventsGET] Không tải được match_results:", resultErr.message);
+
+  const paths = (resultRows ?? []).flatMap((r) => (r.screenshot_path ? [r.screenshot_path as string] : []));
+  const signed = paths.length
+    ? (await supabase.storage.from(MATCH_BUCKET).createSignedUrls(paths, 3600)).data ?? []
+    : [];
+  const urlByPath = new Map(signed.map((s) => [s.path, s.signedUrl]));
+  const resultByEvent = new Map<string, MatchResultDto>(
+    (resultRows ?? []).map((r) => [
+      r.event_id as string,
+      {
+        result: r.result as MatchOutcome,
+        opponentName: r.opponent_name as string | null,
+        notes: r.notes as string | null,
+        screenshotUrl: urlByPath.get(r.screenshot_path as string) ?? null,
+      },
+    ])
+  );
+
   const enriched = eventRows.map((ev) => {
     const id = ev.id as string;
     const counts = countsByEvent.get(id) ?? { totalJoin: 0, tv: 0, ty: 0, dps: 0 };
@@ -131,6 +156,7 @@ export async function GET(req: NextRequest) {
       isFinalized: Boolean(form?.is_finalized),
       hasAnnounced,
       announcedAt: form?.announced_at ?? null,
+      matchResult: resultByEvent.get(id) ?? null,
     };
   });
 

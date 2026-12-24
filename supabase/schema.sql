@@ -379,3 +379,47 @@ ALTER TABLE memes ENABLE ROW LEVEL SECURITY;
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES ('memes', 'memes', false, 2097152, ARRAY['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 ON CONFLICT (id) DO UPDATE SET file_size_limit = EXCLUDED.file_size_limit;
+
+-- v1.1 — xem migration_match_results.sql
+
+CREATE TABLE IF NOT EXISTS match_results (
+  event_id UUID PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+  guild_id TEXT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
+  result TEXT NOT NULL CHECK (result IN ('WIN', 'LOSS')),
+  opponent_name TEXT,
+  notes TEXT,
+  screenshot_path TEXT,
+  screenshot_size INT NOT NULL DEFAULT 0,
+  updated_by_discord_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Chỉ backend (service_role) đọc/ghi
+ALTER TABLE match_results ENABLE ROW LEVEL SECURITY;
+
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('match-results', 'match-results', false, 2097152, ARRAY['image/png', 'image/jpeg', 'image/webp'])
+ON CONFLICT (id) DO UPDATE SET file_size_limit = EXCLUDED.file_size_limit;
+
+-- v1.1 — xem migration_tactical_maps.sql
+
+CREATE TABLE IF NOT EXISTS tactical_maps (
+  event_id UUID PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+  guild_id TEXT NOT NULL REFERENCES guilds(guild_id) ON DELETE CASCADE,
+  view_mode TEXT NOT NULL DEFAULT 'DIVISION' CHECK (view_mode IN ('DIVISION', 'TEAM')),
+  tokens_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  room_token TEXT UNIQUE,
+  room_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  room_expires_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE tactical_maps ENABLE ROW LEVEL SECURITY;
+
+-- Realtime private channel "map:<token>": người xem (anon) CHỈ NHẬN.
+-- Không có policy INSERT nên chỉ server (service_role) phát được lệnh.
+DROP POLICY IF EXISTS "tactical map viewers receive" ON realtime.messages;
+CREATE POLICY "tactical map viewers receive" ON realtime.messages
+  FOR SELECT TO anon, authenticated
+  USING (realtime.messages.extension = 'broadcast' AND (SELECT realtime.topic()) LIKE 'map:%');

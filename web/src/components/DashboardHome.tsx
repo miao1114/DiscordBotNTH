@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { SECT_LIST, TEAM_RULES } from "@shared/constants";
 import ConfirmModal from "@/components/ConfirmModal";
+import MatchResultModal from "@/components/MatchResultModal";
+import { MatchResultDto, winStats } from "@/lib/matchResult";
 import ToastContainer, { useToast } from "@/components/ToastContainer";
 import type { DiscordSessionUser } from "@/lib/session";
 
@@ -50,6 +52,7 @@ interface EventListItem {
   isFinalized: boolean;
   hasAnnounced: boolean;
   announcedAt: string | null;
+  matchResult?: MatchResultDto | null;
 }
 
 function formatVnDateTime(iso: string): string {
@@ -88,6 +91,11 @@ export default function DashboardHome({
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"active" | "history">("active");
   const [historyVisibleCount, setHistoryVisibleCount] = useState<number>(10);
+  const [typeFilter, setTypeFilter] = useState<"ALL" | EventListItem["event_type"]>("ALL");
+  const [resultEvent, setResultEvent] = useState<EventListItem | null>(null);
+  const [zoomUrl, setZoomUrl] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const loadedGuildRef = useRef("");
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     type: "delete" | "archive";
@@ -140,9 +148,13 @@ export default function DashboardHome({
       return;
     }
     let cancelled = false;
-    setLoadingEvents(true);
+    // Tải lại sau khi lưu kết quả thì giữ nguyên danh sách đang xem, chỉ đổi Bang mới hiện loading
+    if (loadedGuildRef.current !== selectedGuildId) {
+      loadedGuildRef.current = selectedGuildId;
+      setLoadingEvents(true);
+      setHistoryVisibleCount(10);
+    }
     setEventsError(null);
-    setHistoryVisibleCount(10);
 
     fetch(`/api/events?guildId=${encodeURIComponent(selectedGuildId)}`, {
       cache: "no-store",
@@ -170,7 +182,7 @@ export default function DashboardHome({
     return () => {
       cancelled = true;
     };
-  }, [user, selectedGuildId]);
+  }, [user, selectedGuildId, reloadKey]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -244,12 +256,16 @@ export default function DashboardHome({
   };
   const activeEvents = events.filter((ev) => !isEventInHistory(ev));
   const historyEvents = events.filter((ev) => isEventInHistory(ev));
+  const filteredHistory = historyEvents.filter(
+    (ev) => typeFilter === "ALL" || ev.event_type === typeFilter
+  );
+  const stats = winStats(events.filter((ev) => typeFilter === "ALL" || ev.event_type === typeFilter));
   const displayedEvents =
     activeTab === "active"
       ? activeEvents
-      : historyEvents.slice(0, historyVisibleCount);
+      : filteredHistory.slice(0, historyVisibleCount);
   const hasMoreHistory =
-    activeTab === "history" && historyEvents.length > historyVisibleCount;
+    activeTab === "history" && filteredHistory.length > historyVisibleCount;
 
   if (!user) {
     return (
@@ -529,6 +545,36 @@ export default function DashboardHome({
                 )}
               </div>
 
+              {activeTab === "history" && (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-800 bg-gray-900/70 p-4">
+                  <div>
+                    <div className="text-2xl font-bold text-white">
+                      {stats.rate === null ? "—" : `${stats.rate}%`}
+                    </div>
+                    <div className="text-xs text-gray-400">
+                      Tỉ lệ thắng • {stats.wins} thắng / {stats.losses} thua ({stats.total} trận đã nhập)
+                    </div>
+                  </div>
+                  <div className="ml-auto flex gap-1">
+                    {(["ALL", "BANG_CHIEN", "SCRIM"] as const).map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={typeFilter === value}
+                        onClick={() => setTypeFilter(value)}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                          typeFilter === value
+                            ? "border-indigo-500/50 bg-indigo-500/20 text-indigo-200"
+                            : "border-gray-800 text-gray-400"
+                        }`}
+                      >
+                        {value === "ALL" ? "Tất cả" : value === "BANG_CHIEN" ? "Bang Chiến" : "Scrim"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {displayedEvents.length === 0 ? (
                 <div className="rounded-xl border border-gray-800 bg-gray-900/40 p-8 text-center text-sm text-gray-400">
                   {activeTab === "active"
@@ -622,6 +668,42 @@ export default function DashboardHome({
                               </span>
                             </div>
                           </div>
+
+                          {ev.matchResult && (
+                            <div className="mt-3 flex items-center gap-2 text-xs">
+                              <span
+                                className={`rounded-md px-2 py-0.5 font-bold ${
+                                  ev.matchResult.result === "WIN"
+                                    ? "bg-emerald-500/20 text-emerald-300"
+                                    : "bg-rose-500/20 text-rose-300"
+                                }`}
+                              >
+                                {ev.matchResult.result === "WIN" ? "Thắng" : "Thua"}
+                              </span>
+                              {ev.matchResult.opponentName && (
+                                <span className="text-gray-300">vs {ev.matchResult.opponentName}</span>
+                              )}
+                              {ev.matchResult.screenshotUrl && (
+                                <button
+                                  type="button"
+                                  className="ml-auto"
+                                  aria-label="Phóng to ảnh kết quả"
+                                  onClick={() => setZoomUrl(ev.matchResult!.screenshotUrl)}
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={ev.matchResult.screenshotUrl}
+                                    alt="Ảnh kết quả"
+                                    loading="lazy"
+                                    className="h-10 w-16 rounded object-cover"
+                                  />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          {ev.matchResult?.notes && (
+                            <p className="mt-1 whitespace-pre-wrap text-xs text-gray-400">{ev.matchResult.notes}</p>
+                          )}
                         </div>
 
                         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-800/80 pt-3">
@@ -674,6 +756,16 @@ export default function DashboardHome({
                               </button>
                             )}
 
+                            {ev.hasAnnounced && (ev.status === "PUBLISHED" || ev.status === "ARCHIVED") && (
+                              <button
+                                type="button"
+                                onClick={() => setResultEvent(ev)}
+                                className="rounded-lg border border-gray-700 px-2.5 py-2 text-xs font-semibold text-gray-200 hover:bg-gray-800"
+                              >
+                                {ev.matchResult ? "Sửa kết quả" : "Nhập kết quả"}
+                              </button>
+                            )}
+
                             <Link
                               href={`/events/${ev.id}`}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500"
@@ -695,7 +787,7 @@ export default function DashboardHome({
                     onClick={() => setHistoryVisibleCount((prev) => prev + 10)}
                     className="rounded-lg border border-gray-700 bg-gray-900 px-4 py-2 text-xs font-semibold text-gray-300 transition hover:border-gray-600 hover:bg-gray-800 hover:text-white"
                   >
-                    Xem thêm ({historyEvents.length - historyVisibleCount} trận cũ)
+                    Xem thêm ({filteredHistory.length - historyVisibleCount} trận cũ)
                   </button>
                 </div>
               )}
@@ -732,6 +824,31 @@ export default function DashboardHome({
           }
         }}
       />
+
+      {resultEvent && (
+        <MatchResultModal
+          eventId={resultEvent.id}
+          title={resultEvent.title}
+          current={resultEvent.matchResult ?? null}
+          onClose={() => setResultEvent(null)}
+          onSaved={() => {
+            setResultEvent(null);
+            setReloadKey((k) => k + 1);
+            showToast("Đã cập nhật kết quả trận.", "success");
+          }}
+        />
+      )}
+      {zoomUrl && (
+        <button
+          type="button"
+          aria-label="Đóng ảnh"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/85 p-4"
+          onClick={() => setZoomUrl(null)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={zoomUrl} alt="Ảnh kết quả" className="max-h-full max-w-full" />
+        </button>
+      )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </main>
