@@ -1,3 +1,8 @@
+export interface FormationAllowedMentions {
+  parse: [];
+  roles?: string[];
+}
+
 export interface FormationAnnouncePayloadInput {
   eventTitle: string;
   bcRoleId?: string | null;
@@ -8,6 +13,7 @@ export interface FormationAnnouncePayloadInput {
 export interface FormationAnnouncePayloadResult {
   content: string;
   allowedRoleIds: string[];
+  allowedMentions: FormationAllowedMentions;
   allowedMentionsRest: {
     parse: [];
     roles: string[];
@@ -39,12 +45,10 @@ export function buildFormationAnnouncePayload(
       ? input.bcRoleId.trim()
       : null;
 
-  const lines: string[] = [];
-  if (cleanRoleId) {
-    lines.push(`<@&${cleanRoleId}>`);
-  }
-
-  lines.push(`📣 **ĐỘI HÌNH CHÍNH THỨC: ${input.eventTitle}**`);
+  const reminderLine = `📣 Đội hình **${input.eventTitle}** đã chốt! Mọi người vào kiểm tra vị trí và báo danh / xác nhận đúng giờ nhé.`;
+  const lines: string[] = [
+    cleanRoleId ? `<@&${cleanRoleId}> ${reminderLine}` : reminderLine,
+  ];
 
   const unix = toUnixSeconds(input.startTime);
   if (unix !== null) {
@@ -56,16 +60,22 @@ export function buildFormationAnnouncePayload(
   }
 
   const allowedRoleIds = cleanRoleId ? [cleanRoleId] : [];
+  const allowedMentions: FormationAllowedMentions = cleanRoleId
+    ? { parse: [], roles: [cleanRoleId] }
+    : { parse: [] };
 
   return {
     content: lines.join("\n"),
     allowedRoleIds,
+    allowedMentions,
     allowedMentionsRest: {
       parse: [],
       roles: allowedRoleIds,
     },
     warning: cleanRoleId
       ? undefined
-      : "Chưa cấu hình `role_bang_chien` nên ảnh được đăng không kèm tag role. Hãy dùng `/setup-bang` để cài đặt.",
+      : "Chưa cấu hình `role_bang_chien` nên ảnh được đăng không kèm tag role. Hãy dùng `/setup-bang role_bang_chien:...` để cài đặt.",
   };
 }
+
+export const buildFormationAnnounceContent = buildFormationAnnouncePayload;

@@ -1,4 +1,4 @@
-import { AttachmentBuilder, Client } from "discord.js";
+import { AttachmentBuilder, ChannelType, Client, PermissionFlagsBits } from "discord.js";
 import { buildFormationAnnouncePayload } from "../../../shared/formationMention";
 import { supabase } from "../config/supabase";
 import { getEventById, getGuildConfig } from "../services/eventService";
@@ -54,11 +54,39 @@ export async function announceFormationImage(
   }
 
   const channel = await client.channels.fetch(targetChannelId).catch(() => null);
-  if (!channel || !channel.isTextBased() || !("send" in channel)) {
+  const isSupportedChannel =
+    channel !== null &&
+    channel.isTextBased() &&
+    "send" in channel &&
+    (channel.type === ChannelType.GuildText ||
+      channel.type === ChannelType.GuildAnnouncement);
+
+  if (!isSupportedChannel || channel.guildId !== params.guildId) {
     return {
       ok: false,
-      error: "Kênh công bố ảnh đội hình không hợp lệ hoặc Bot không có quyền gửi tin nhắn.",
+      error:
+        "Kênh công bố ảnh đội hình không hợp lệ (chỉ hỗ trợ kênh văn bản hoặc kênh thông báo dạng loa trong server này) hoặc Bot không thể truy cập.",
     };
+  }
+
+  const botMember =
+    channel.guild.members.me ??
+    (client.user
+      ? await channel.guild.members.fetch(client.user.id).catch(() => null)
+      : null);
+  if (botMember) {
+    const botPerms = channel.permissionsFor(botMember);
+    const missingPerms: string[] = [];
+    if (!botPerms.has(PermissionFlagsBits.ViewChannel)) missingPerms.push("ViewChannel (Xem kênh)");
+    if (!botPerms.has(PermissionFlagsBits.SendMessages)) missingPerms.push("SendMessages (Gửi tin nhắn)");
+    if (!botPerms.has(PermissionFlagsBits.AttachFiles)) missingPerms.push("AttachFiles (Đính kèm tệp)");
+
+    if (missingPerms.length > 0) {
+      return {
+        ok: false,
+        error: `Bot thiếu quyền tại <#${targetChannelId}>: **${missingPerms.join(", ")}**. Hãy cấp quyền cho Bot ở kênh này rồi thử lại.`,
+      };
+    }
   }
 
   const bcRoleId = guildConfig?.bc_role_id ?? null;
@@ -77,9 +105,7 @@ export async function announceFormationImage(
     const sent = await channel.send({
       content: payload.content,
       files: [attachment],
-      allowedMentions: payload.allowedRoleIds.length > 0
-        ? { parse: [], roles: payload.allowedRoleIds }
-        : { parse: [] },
+      allowedMentions: payload.allowedMentions,
     });
 
     if (!sent?.id) {

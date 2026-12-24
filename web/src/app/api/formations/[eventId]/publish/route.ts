@@ -143,7 +143,7 @@ export async function POST(
     "payload_json",
     JSON.stringify({
       content: mentionPayload.content,
-      allowed_mentions: mentionPayload.allowedMentionsRest,
+      allowed_mentions: mentionPayload.allowedMentions,
     })
   );
 

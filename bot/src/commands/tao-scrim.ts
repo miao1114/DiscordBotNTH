@@ -41,7 +41,7 @@ export const taoScrimCommand = new SlashCommandBuilder()
     opt
       .setName("kenh_dang")
       .setDescription("Kênh đăng bảng báo danh Scrim (VD: #scrim-thu-3 hoặc #scrim-thu-5)")
-      .addChannelTypes(ChannelType.GuildText)
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setRequired(false)
   );
 
@@ -101,11 +101,12 @@ export async function handleTaoScrimCommand(interaction: ChatInputCommandInterac
   const targetChannel = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
   if (
     !targetChannel ||
-    targetChannel.type !== ChannelType.GuildText ||
+    (targetChannel.type !== ChannelType.GuildText &&
+      targetChannel.type !== ChannelType.GuildAnnouncement) ||
     targetChannel.guildId !== interaction.guildId
   ) {
     await interaction.editReply({
-      content: `❌ Không tìm thấy kênh văn bản hợp lệ (<#${targetChannelId}>) trong server này hoặc Bot không thể truy cập kênh đó.`,
+      content: `❌ Không tìm thấy kênh văn bản hoặc kênh thông báo hợp lệ (<#${targetChannelId}>) trong server này hoặc Bot không thể truy cập kênh đó.`,
     });
     return;
   }

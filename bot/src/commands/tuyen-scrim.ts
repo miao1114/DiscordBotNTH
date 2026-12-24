@@ -55,7 +55,7 @@ function buildTuyenScrimCommand() {
     opt
       .setName("kenh_dang")
       .setDescription("Kênh đăng bảng Tuyển Scrim (mặc định dùng kenh_tuyen_scrim)")
-      .addChannelTypes(ChannelType.GuildText)
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setRequired(false)
   );
 

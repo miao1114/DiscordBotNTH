@@ -16,35 +16,35 @@ export const setupBangCommand = new SlashCommandBuilder()
     opt
       .setName("kenh_bao_danh_bc")
       .setDescription("Kênh báo danh Bang Chiến cố định")
-      .addChannelTypes(ChannelType.GuildText)
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setRequired(false)
   )
   .addChannelOption((opt) =>
     opt
       .setName("kenh_bao_danh_scrim")
       .setDescription("Kênh báo danh Scrim mặc định (bỏ trống nếu chọn kênh mỗi lần tạo kèo)")
-      .addChannelTypes(ChannelType.GuildText)
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setRequired(false)
   )
   .addChannelOption((opt) =>
     opt
       .setName("kenh_tuyen_scrim")
       .setDescription("Kênh đăng bảng Tuyển Scrim (tuyển thêm người ngoài khi thiếu slot)")
-      .addChannelTypes(ChannelType.GuildText)
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setRequired(false)
   )
   .addChannelOption((opt) =>
     opt
       .setName("kenh_leader")
       .setDescription("Kênh riêng nhận link xếp team của Leader")
-      .addChannelTypes(ChannelType.GuildText)
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setRequired(false)
   )
   .addChannelOption((opt) =>
     opt
       .setName("kenh_thong_bao")
       .setDescription("Kênh công bố ảnh đội hình Bang Chiến / Scrim chính thức")
-      .addChannelTypes(ChannelType.GuildText)
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setRequired(false)
   )
   .addRoleOption((opt) =>
