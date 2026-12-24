@@ -1,4 +1,11 @@
-import { SectCode, TEAM_RULES, isManualTextDiscordId } from "./constants";
+import {
+  SectCode,
+  SkillCode,
+  TEAM_RULES,
+  isManualTextDiscordId,
+  normalizeSkillCode,
+} from "./constants";
+import { DivisionMode, getDivisionMode } from "./divisionConfig";
 
 export const COUNTABLE_EVENT_STATUSES = ["PUBLISHED", "ARCHIVED"] as const;
 
@@ -28,6 +35,28 @@ export interface HistoricalFormationSlot {
   team_index: number;
   slot_index?: number | null;
   discord_id: string | null;
+  sect_code?: SectCode | null;
+  assigned_skill?: string | null;
+}
+
+export interface SkillMemoryEntry {
+  skill: SkillCode;
+  count: number;
+  lastPlayedAt: string;
+}
+
+export interface PlayerSkillMemory {
+  byDivision: Record<string, SkillMemoryEntry[]>;
+  byMode: Partial<Record<DivisionMode, SkillMemoryEntry[]>>;
+  overall: SkillMemoryEntry[];
+}
+
+export interface SolverMemoryResult {
+  divisionHistory: Record<string, Record<string, number>>;
+  teamHistory: Record<string, Record<string, number>>;
+  pairSynergy: Record<string, number>;
+  skillMemory: Record<string, PlayerSkillMemory>;
+  countedFormationIds: string[];
 }
 
 export interface PlayerHistoryStats {
@@ -669,5 +698,254 @@ export async function recomputeGuildPlayerSynergyWithStore(
     countedFormationCount: countableFormations.length,
     pairCount: rows.length,
     rows,
+  };
+}
+
+function extractDivisionModeMap(layoutConfig: unknown): Map<number, DivisionMode> {
+  const map = new Map<number, DivisionMode>();
+  if (!Array.isArray(layoutConfig)) return map;
+  for (let i = 0; i < layoutConfig.length; i += 1) {
+    const item = layoutConfig[i];
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const divIndex =
+      typeof obj.divisionIndex === "number" && obj.divisionIndex >= 1
+        ? obj.divisionIndex
+        : i + 1;
+    const divKey =
+      typeof obj.divisionKey === "string" && obj.divisionKey.trim().length > 0
+        ? obj.divisionKey.trim()
+        : `DIV_${divIndex}`;
+    const rawMode =
+      obj.divisionMode === "TOWER" || obj.divisionMode === "COMBAT"
+        ? obj.divisionMode
+        : undefined;
+    map.set(divIndex, getDivisionMode({ divisionKey: divKey, divisionMode: rawMode }));
+  }
+  return map;
+}
+
+function addSkillAgg(
+  bucket: Map<SkillCode, { count: number; lastPlayedAt: string }>,
+  skill: SkillCode,
+  playedAtIso: string
+) {
+  const existing = bucket.get(skill);
+  if (!existing) {
+    bucket.set(skill, { count: 1, lastPlayedAt: playedAtIso });
+  } else {
+    existing.count += 1;
+    if (playedAtIso > existing.lastPlayedAt) {
+      existing.lastPlayedAt = playedAtIso;
+    }
+  }
+}
+
+function sortSkillBucket(
+  bucket: Map<SkillCode, { count: number; lastPlayedAt: string }>
+): SkillMemoryEntry[] {
+  return Array.from(bucket.entries())
+    .map(([skill, agg]) => ({
+      skill,
+      count: agg.count,
+      lastPlayedAt: agg.lastPlayedAt,
+    }))
+    .sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      if (b.lastPlayedAt !== a.lastPlayedAt) {
+        return b.lastPlayedAt.localeCompare(a.lastPlayedAt);
+      }
+      return a.skill.localeCompare(b.skill);
+    });
+}
+
+/**
+ * Xây dựng trí nhớ cho Auto-Solver (Đoàn hay đi, Team hay đi, Đồng đội hay đi cùng,
+ * và Tuyệt kĩ hay dùng theo Đoàn / Chế độ / Người cầm) **có lọc chặt theo môn phái hiện tại**:
+ * - Chỉ học từ các formation hợp lệ (`isCountableFormation`).
+ * - Nếu `slot.sect_code` khác môn phái hiện tại của người chơi (hoặc thiếu `sect_code`),
+ *   bỏ qua hoàn toàn slot đó để khi đổi phái sẽ xếp và gợi ý tuyệt kĩ theo luật bình thường.
+ */
+export function computeSolverMemoryFromHistory(
+  formations: readonly HistoricalFormationRecord[],
+  slots: readonly HistoricalFormationSlot[],
+  currentSectByDiscordId: ReadonlyMap<string, SectCode> | Record<string, SectCode>
+): SolverMemoryResult {
+  const getCurrentSect = (discordId: string): SectCode | null => {
+    if (currentSectByDiscordId instanceof Map) {
+      return currentSectByDiscordId.get(discordId) ?? null;
+    }
+    return (currentSectByDiscordId as Record<string, SectCode | undefined>)[discordId] ?? null;
+  };
+
+  const countableFormations = filterCountableFormations(formations);
+  const countableById = new Map<string, HistoricalFormationRecord>();
+  const layoutDivKeyByFormation = new Map<string, Map<number, string>>();
+  const layoutDivModeByFormation = new Map<string, Map<number, DivisionMode>>();
+
+  for (const formation of countableFormations) {
+    countableById.set(formation.id, formation);
+    layoutDivKeyByFormation.set(formation.id, extractDivisionKeyMap(formation.layout_config));
+    layoutDivModeByFormation.set(formation.id, extractDivisionModeMap(formation.layout_config));
+  }
+
+  // Khử trùng theo (formation_id, discord_id)
+  const seenInFormation = new Map<string, Set<string>>();
+  // formation_id -> teamKey -> Set<discordId> (chỉ gồm người giữ nguyên phái hiện tại)
+  const formationTeams = new Map<string, Map<string, Set<string>>>();
+
+  const divisionHistory: Record<string, Record<string, number>> = {};
+  const teamHistory: Record<string, Record<string, number>> = {};
+  const pairMatches = new Map<string, number>();
+
+  interface PlayerSkillAgg {
+    byDivision: Map<string, Map<SkillCode, { count: number; lastPlayedAt: string }>>;
+    byMode: Partial<Record<DivisionMode, Map<SkillCode, { count: number; lastPlayedAt: string }>>>;
+    overall: Map<SkillCode, { count: number; lastPlayedAt: string }>;
+  }
+  const skillAggByPlayer = new Map<string, PlayerSkillAgg>();
+
+  const ensureSkillAgg = (discordId: string): PlayerSkillAgg => {
+    let agg = skillAggByPlayer.get(discordId);
+    if (!agg) {
+      agg = {
+        byDivision: new Map(),
+        byMode: {},
+        overall: new Map(),
+      };
+      skillAggByPlayer.set(discordId, agg);
+    }
+    return agg;
+  };
+
+  for (const slot of slots) {
+    const formation = countableById.get(slot.formation_id);
+    if (!formation) continue;
+    if (slot.team_index <= 0) continue;
+    if (typeof slot.discord_id !== "string" || slot.discord_id.trim().length === 0) continue;
+
+    const discordId = slot.discord_id.trim();
+    if (isManualTextDiscordId(discordId)) continue;
+
+    const currentSect = getCurrentSect(discordId);
+    if (!currentSect) continue;
+    // Bỏ qua hoàn toàn lịch sử nếu không rõ phái cũ hoặc người chơi đã đổi phái
+    if (!slot.sect_code || slot.sect_code !== currentSect) continue;
+
+    let seenPlayers = seenInFormation.get(slot.formation_id);
+    if (!seenPlayers) {
+      seenPlayers = new Set<string>();
+      seenInFormation.set(slot.formation_id, seenPlayers);
+    }
+    if (seenPlayers.has(discordId)) continue;
+    seenPlayers.add(discordId);
+
+    const playedAtIso = getFormationTimestampIso(formation);
+    const resolvedDivKey = resolveSlotDivisionKey(
+      slot,
+      layoutDivKeyByFormation.get(slot.formation_id)
+    );
+    const modeMap = layoutDivModeByFormation.get(slot.formation_id);
+    const resolvedMode: DivisionMode =
+      (typeof slot.division_index === "number" && modeMap?.get(slot.division_index)) ||
+      (resolvedDivKey === "TRU" ? "TOWER" : "COMBAT");
+
+    if (resolvedDivKey) {
+      if (!divisionHistory[discordId]) {
+        divisionHistory[discordId] = {};
+      }
+      divisionHistory[discordId][resolvedDivKey] =
+        (divisionHistory[discordId][resolvedDivKey] ?? 0) + 1;
+
+      const teamHistKey = `${resolvedDivKey}::${slot.team_index}`;
+      if (!teamHistory[discordId]) {
+        teamHistory[discordId] = {};
+      }
+      teamHistory[discordId][teamHistKey] =
+        (teamHistory[discordId][teamHistKey] ?? 0) + 1;
+    }
+
+    const skillCode = normalizeSkillCode(slot.assigned_skill);
+    if (skillCode) {
+      const pAgg = ensureSkillAgg(discordId);
+      addSkillAgg(pAgg.overall, skillCode, playedAtIso);
+
+      let modeBucket = pAgg.byMode[resolvedMode];
+      if (!modeBucket) {
+        modeBucket = new Map();
+        pAgg.byMode[resolvedMode] = modeBucket;
+      }
+      addSkillAgg(modeBucket, skillCode, playedAtIso);
+
+      if (resolvedDivKey) {
+        let divBucket = pAgg.byDivision.get(resolvedDivKey);
+        if (!divBucket) {
+          divBucket = new Map();
+          pAgg.byDivision.set(resolvedDivKey, divBucket);
+        }
+        addSkillAgg(divBucket, skillCode, playedAtIso);
+      }
+    }
+
+    const teamKey = `${slot.division_index ?? 1}:${slot.team_index}`;
+    let teamsMap = formationTeams.get(slot.formation_id);
+    if (!teamsMap) {
+      teamsMap = new Map();
+      formationTeams.set(slot.formation_id, teamsMap);
+    }
+    let members = teamsMap.get(teamKey);
+    if (!members) {
+      members = new Set();
+      teamsMap.set(teamKey, members);
+    }
+    members.add(discordId);
+  }
+
+  for (const [, teamsMap] of formationTeams.entries()) {
+    const pairsSeenInFormation = new Set<string>();
+    for (const members of teamsMap.values()) {
+      const sorted = Array.from(members).sort();
+      for (let i = 0; i < sorted.length; i += 1) {
+        for (let j = i + 1; j < sorted.length; j += 1) {
+          const pk = makePairKey(sorted[i], sorted[j]);
+          if (pairsSeenInFormation.has(pk)) continue;
+          pairsSeenInFormation.add(pk);
+          pairMatches.set(pk, (pairMatches.get(pk) ?? 0) + 1);
+        }
+      }
+    }
+  }
+
+  const pairSynergy: Record<string, number> = {};
+  for (const [pk, count] of pairMatches.entries()) {
+    pairSynergy[pk] = Number((count * 10).toFixed(2));
+  }
+
+  const skillMemory: Record<string, PlayerSkillMemory> = {};
+  for (const [discordId, pAgg] of skillAggByPlayer.entries()) {
+    const byDivision: Record<string, SkillMemoryEntry[]> = {};
+    for (const [divKey, bucket] of pAgg.byDivision.entries()) {
+      byDivision[divKey] = sortSkillBucket(bucket);
+    }
+    const byMode: Partial<Record<DivisionMode, SkillMemoryEntry[]>> = {};
+    if (pAgg.byMode.TOWER) {
+      byMode.TOWER = sortSkillBucket(pAgg.byMode.TOWER);
+    }
+    if (pAgg.byMode.COMBAT) {
+      byMode.COMBAT = sortSkillBucket(pAgg.byMode.COMBAT);
+    }
+    skillMemory[discordId] = {
+      byDivision,
+      byMode,
+      overall: sortSkillBucket(pAgg.overall),
+    };
+  }
+
+  return {
+    divisionHistory,
+    teamHistory,
+    pairSynergy,
+    skillMemory,
+    countedFormationIds: countableFormations.map((f) => f.id),
   };
 }

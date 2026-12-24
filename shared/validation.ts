@@ -1,4 +1,11 @@
-import { SECTS, SectCode, TEAM_RULES, ToVanSkillType } from "./constants";
+import {
+  SECTS,
+  SectCode,
+  TEAM_RULES,
+  ToVanSkillType,
+  isTruongCaGroupSkill,
+  normalizeSkillCode,
+} from "./constants";
 import {
   DpsRuleItem,
   FormationDivisionConfig,
@@ -28,19 +35,9 @@ export interface FormationSlotInput {
 }
 
 export function normalizeToVanSkill(raw?: string | null): ToVanSkillType | null {
-  if (!raw) return null;
-  const normalized = raw.trim().toLowerCase();
-  if (normalized === "luu_phong" || normalized === "lưu phong" || normalized === "luu phong") {
-    return "LUU_PHONG";
-  }
-  if (
-    normalized === "truong_ca_diep_vu" ||
-    normalized.includes("trường ca") ||
-    normalized.includes("điệp vũ") ||
-    normalized.includes("truong ca")
-  ) {
-    return "TRUONG_CA_DIEP_VU";
-  }
+  const code = normalizeSkillCode(raw);
+  if (code === "LUU_PHONG") return "LUU_PHONG";
+  if (isTruongCaGroupSkill(code)) return "TRUONG_CA_DIEP_VU";
   return null;
 }
 
@@ -238,10 +235,34 @@ export function validateFormation(
           message: `${team.name}: Bắt buộc 2 Tố Vấn (hiện có ${toVanSlots.length}/2).`,
         });
       } else {
-        const skills = toVanSlots.map((s) => normalizeToVanSkill(s.assignedSkill));
-        const hasMissing = skills.some((sk) => sk === null);
-        const isDuplicate = skills[0] !== null && skills[0] === skills[1];
-        if (hasMissing || isDuplicate) {
+        const skills = toVanSlots.map((s) => normalizeSkillCode(s.assignedSkill));
+        const hasTwoTruongCa =
+          isTruongCaGroupSkill(skills[0]) && isTruongCaGroupSkill(skills[1]);
+        const hasTwoLuuPhong =
+          skills[0] === "LUU_PHONG" && skills[1] === "LUU_PHONG";
+        const hasPairComplete =
+          (skills[0] === "LUU_PHONG" && isTruongCaGroupSkill(skills[1])) ||
+          (isTruongCaGroupSkill(skills[0]) && skills[1] === "LUU_PHONG");
+
+        if (hasTwoTruongCa) {
+          issues.push({
+            level: "warning",
+            scope: "TEAM",
+            divisionIndex: division.divisionIndex,
+            teamIndex: team.teamIndex,
+            code: "TEAM_TO_VAN_SKILL_DUPLICATE_TRUONG_CA",
+            message: `${team.name}: 2 Tố Vấn đang trùng tác dụng Trường Ca/Điệp Vũ.`,
+          });
+        } else if (hasTwoLuuPhong) {
+          issues.push({
+            level: "warning",
+            scope: "TEAM",
+            divisionIndex: division.divisionIndex,
+            teamIndex: team.teamIndex,
+            code: "TEAM_TO_VAN_SKILL_CONFLICT",
+            message: `${team.name}: 2 Tố Vấn đang trùng Lưu Phong (cần 1 Lưu Phong và 1 Trường Ca / Điệp Vũ).`,
+          });
+        } else if (!hasPairComplete) {
           issues.push({
             level: "warning",
             scope: "TEAM",
@@ -251,6 +272,40 @@ export function validateFormation(
             message: `${team.name}: Cần đủ 1 Lưu Phong và 1 Trường Ca / Điệp Vũ cho 2 Tố Vấn.`,
           });
         }
+      }
+
+      // Cảnh báo nhẹ Tuyệt kĩ theo Đoàn & Thiết Y (không cấm Lead đổi tay)
+      const teamSkillCodes = teamSlots.map((s) => normalizeSkillCode(s.assignedSkill));
+      if (mode === "TOWER" && !teamSkillCodes.includes("QUAN_THIEN")) {
+        issues.push({
+          level: "warning",
+          scope: "TEAM",
+          divisionIndex: division.divisionIndex,
+          teamIndex: team.teamIndex,
+          code: "TEAM_MISSING_QUAN_THIEN",
+          message: `${team.name}: Thiếu Quần Thiên ở Team Trụ.`,
+        });
+      }
+      if (mode === "COMBAT" && !teamSkillCodes.includes("KIEM_PHA")) {
+        issues.push({
+          level: "warning",
+          scope: "TEAM",
+          divisionIndex: division.divisionIndex,
+          teamIndex: team.teamIndex,
+          code: "TEAM_MISSING_KIEM_PHA",
+          message: `${team.name}: Thiếu Kiếm Phá ở Team Công.`,
+        });
+      }
+      const hasThietY = teamSlots.some((s) => s.sectCode === "THIET_Y");
+      if (hasThietY && !teamSkillCodes.includes("THAI_CUC_DO")) {
+        issues.push({
+          level: "warning",
+          scope: "TEAM",
+          divisionIndex: division.divisionIndex,
+          teamIndex: team.teamIndex,
+          code: "TEAM_MISSING_THAI_CUC_DO",
+          message: `${team.name}: Team có Thiết Y nhưng chưa có Thái Cực Đồ.`,
+        });
       }
 
       const toaiMongCount = teamSlots.filter((s) => s.sectCode === "TOAI_MONG").length;

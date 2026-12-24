@@ -1,4 +1,4 @@
-import { SECTS, SectCode, TEAM_RULES } from "@shared/constants";
+import { SECTS, SectCode, TEAM_RULES, normalizeSkillCode } from "@shared/constants";
 import { FormationDivisionConfig, parseLayoutConfig } from "@shared/divisionConfig";
 import { getSupabaseAdmin } from "./supabaseAdmin";
 
@@ -153,7 +153,7 @@ export async function saveFormationDraft(
 
     const assignedSkill =
       typeof s.assignedSkill === "string" && s.assignedSkill.trim().length > 0
-        ? s.assignedSkill.trim().slice(0, 80)
+        ? (normalizeSkillCode(s.assignedSkill) ?? s.assignedSkill.trim().slice(0, 80))
         : null;
 
     validatedSlots.push({

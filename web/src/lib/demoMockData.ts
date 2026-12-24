@@ -1,16 +1,79 @@
-import { SectCode, TEAM_RULES } from "@shared/constants";
+import { SectCode, TEAM_RULES, ToVanSkillType } from "@shared/constants";
 import {
   FormationDivisionConfig,
   createDefaultBangChienLayout,
   createQuickScrimLayout,
 } from "@shared/divisionConfig";
 import { HistoricalFormationRecord, HistoricalFormationSlot } from "@shared/rosterPriority";
+import { suggestFormationSkills } from "@shared/teamSolver";
 import {
   EventBuilderPayload,
   EventSignupDto,
   MemberProfileDto,
   PlacedSlotState,
 } from "@/components/formation/types";
+
+export const DEMO_UNREGISTERED_MEMBERS: Array<{
+  discordId: string;
+  username: string;
+  globalName: string | null;
+  nick: string | null;
+  displayName: string;
+  avatarUrl: string | null;
+  ingameName: string | null;
+  sectCode: SectCode | null;
+  hasProfile: boolean;
+  wasDeclined: boolean;
+}> = [
+  {
+    discordId: "991001",
+    username: "tieu_lam",
+    globalName: "Tiểu Lam",
+    nick: "Tiểu Lam [TV]",
+    displayName: "Tiểu Lam [TV]",
+    avatarUrl: null,
+    ingameName: "Tiểu Lam",
+    sectCode: "TO_VAN",
+    hasProfile: true,
+    wasDeclined: false,
+  },
+  {
+    discordId: "991002",
+    username: "mac_phong",
+    globalName: "Mặc Phong",
+    nick: null,
+    displayName: "Mặc Phong",
+    avatarUrl: null,
+    ingameName: "Mặc Phong",
+    sectCode: "HUYEN_CO",
+    hasProfile: true,
+    wasDeclined: false,
+  },
+  {
+    discordId: "991003",
+    username: "newbie_nth",
+    globalName: "Tân Thủ NTH",
+    nick: null,
+    displayName: "Tân Thủ NTH",
+    avatarUrl: null,
+    ingameName: null,
+    sectCode: null,
+    hasProfile: false,
+    wasDeclined: false,
+  },
+  {
+    discordId: "991004",
+    username: "du_hiep_99",
+    globalName: null,
+    nick: null,
+    displayName: "du_hiep_99",
+    avatarUrl: null,
+    ingameName: null,
+    sectCode: null,
+    hasProfile: false,
+    wasDeclined: false,
+  },
+];
 
 const DEMO_SECT_DISTRIBUTION: Array<{ sect: SectCode; count: number }> = [
   { sect: "TO_VAN", count: 21 },
@@ -141,15 +204,59 @@ export function createDemoBuilderPayload(): EventBuilderPayload {
     for (let pIdx = 0; pIdx < 60; pIdx += 1) {
       if (pIdx >= 55 && form.id !== "demo-hist-form-1") continue;
       const divIdx = (pIdx % 5) + 1;
-      const teamIdx = ((pIdx % 10) + 1);
+      const divKey = divisionKeys[divIdx - 1];
+      const teamIdx = (pIdx % 10) + 1;
       const slotIdx = (Math.floor(pIdx / 10) % 6) + 1;
+      const signup = signups[pIdx];
+      if (!signup) continue;
+
+      // Mô phỏng 2 người đổi phái (#50 và #51) để test bỏ qua trí nhớ khi đổi phái
+      const simulatedSect: SectCode =
+        pIdx === 50
+          ? signup.sect_code === "CUU_LINH"
+            ? "HUYET_HA"
+            : "CUU_LINH"
+          : pIdx === 51
+            ? signup.sect_code === "TO_VAN"
+              ? "THAN_TUONG"
+              : "TO_VAN"
+            : signup.sect_code;
+
+      let assignedSkill: string | null = null;
+      if (simulatedSect === "TO_VAN") {
+        assignedSkill =
+          pIdx % 4 === 1 ? "DIEP_VU" : pIdx % 2 === 0 ? "LUU_PHONG" : "TRUONG_CA";
+      } else if (simulatedSect === "THIET_Y") {
+        assignedSkill = "THAI_CUC_DO";
+      } else if (divKey === "TRU") {
+        if (simulatedSect === "HUYEN_CO") {
+          assignedSkill = slotIdx <= 2 ? "QUAN_THIEN" : "PHAP_THIEN";
+        } else if (simulatedSect === "LONG_NGAM") {
+          assignedSkill = "QUAN_QUANG";
+        } else {
+          assignedSkill = "VAN_KIEM_QUYET";
+        }
+      } else if (simulatedSect === "TOAI_MONG") {
+        assignedSkill = "KIEM_PHA";
+      } else if (simulatedSect === "CUU_LINH") {
+        assignedSkill = "CUU_THIEN";
+      } else if (pIdx === 28) {
+        assignedSkill = "VAN_KIEM_QUYET";
+      } else if (pIdx === 29) {
+        assignedSkill = "BANG_HOA";
+      } else if (pIdx === 30) {
+        assignedSkill = "GAY_KHI";
+      }
+
       historySlots.push({
         formation_id: form.id,
         division_index: divIdx,
-        division_key: divisionKeys[divIdx - 1],
+        division_key: divKey,
         team_index: teamIdx,
         slot_index: slotIdx,
         discord_id: String(900001 + pIdx),
+        sect_code: simulatedSect,
+        assigned_skill: assignedSkill,
       });
     }
   }
@@ -332,5 +439,10 @@ export function createDemoFilledSlots(
     }
   }
 
-  return placed;
+  const prefMap: Record<string, ToVanSkillType | null> = {};
+  for (const p of payload.profiles ?? []) {
+    prefMap[p.discord_id] = p.preferred_to_van_skill ?? null;
+  }
+
+  return suggestFormationSkills(layout, placed, prefMap);
 }

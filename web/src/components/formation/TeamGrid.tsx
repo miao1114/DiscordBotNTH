@@ -3,9 +3,9 @@
 import React from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { AlertCircle, AlertTriangle, CheckCircle2, Crown, Loader2, Plus, SlidersHorizontal, X } from "lucide-react";
-import { SECTS, TEAM_RULES } from "@shared/constants";
+import { SECTS, TEAM_RULES, getSkillMeta } from "@shared/constants";
 import { FormationDivisionConfig, getDivisionMode } from "@shared/divisionConfig";
-import { FormationValidationIssue, normalizeToVanSkill } from "@shared/validation";
+import { FormationValidationIssue } from "@shared/validation";
 import { PlacedSlotState, TapSelection } from "./types";
 
 interface TeamGridProps {
@@ -131,13 +131,7 @@ function SlotRow({
   }
 
   const sect = SECTS[placed.sectCode];
-  const skillType = normalizeToVanSkill(placed.assignedSkill);
-  const shortSkill =
-    skillType === "LUU_PHONG"
-      ? "Lưu Phong"
-      : skillType === "TRUONG_CA_DIEP_VU"
-        ? "Trường Ca"
-        : null;
+  const skillMeta = getSkillMeta(placed.assignedSkill);
 
   return (
     <div
@@ -205,9 +199,16 @@ function SlotRow({
             <Crown className="h-3 w-3" />
           </span>
         )}
-        {shortSkill && (
-          <span className="rounded-md border border-pink-500/25 bg-pink-500/10 px-1.5 py-0.5 text-[10px] font-medium text-pink-200">
-            {shortSkill}
+        {skillMeta && (
+          <span
+            style={{
+              borderColor: skillMeta.borderHex,
+              background: skillMeta.bgGradient ?? skillMeta.bgRgba,
+              color: skillMeta.textHex,
+            }}
+            className="shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+          >
+            {skillMeta.label}
           </span>
         )}
         {isManualAdd && canManualAdd && onRemoveManual && (

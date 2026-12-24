@@ -2,12 +2,21 @@
 
 import React, { useEffect } from "react";
 import { Check, Crown, Trash2, X } from "lucide-react";
-import { SECTS } from "@shared/constants";
-import { normalizeToVanSkill } from "@shared/validation";
+import {
+  OPTIONAL_SKILL_CODES,
+  PRIORITY_SKILL_CODES,
+  SECTS,
+  SKILLS,
+  SkillCode,
+  TO_VAN_SKILL_CODES,
+  normalizeSkillCode,
+} from "@shared/constants";
+import { DivisionMode } from "@shared/divisionConfig";
 import { PlacedSlotState } from "./types";
 
 interface SlotEditPopoverProps {
   slot: PlacedSlotState | null;
+  divisionMode?: DivisionMode;
   onClose: () => void;
   onUpdateSlot: (
     coord: { divisionIndex: number; teamIndex: number; slotIndex: number },
@@ -22,6 +31,7 @@ interface SlotEditPopoverProps {
 
 export default function SlotEditPopover({
   slot,
+  divisionMode,
   onClose,
   onUpdateSlot,
   onRemoveToPool,
@@ -38,12 +48,37 @@ export default function SlotEditPopover({
   if (!slot) return null;
 
   const sect = SECTS[slot.sectCode];
-  const currentSkill = normalizeToVanSkill(slot.assignedSkill);
+  const currentSkill = normalizeSkillCode(slot.assignedSkill);
   const coord = {
     divisionIndex: slot.divisionIndex,
     teamIndex: slot.teamIndex,
     slotIndex: slot.slotIndex,
   };
+
+  const groups: Array<{
+    key: string;
+    title: string;
+    codes: readonly SkillCode[];
+  }> =
+    slot.sectCode === "TO_VAN"
+      ? [
+          { key: "TO_VAN", title: "Tuyệt kĩ Tố Vấn", codes: TO_VAN_SKILL_CODES },
+          {
+            key: "PRIORITY",
+            title: "Ưu tiên theo Đoàn (Trụ / Công)",
+            codes: PRIORITY_SKILL_CODES,
+          },
+          { key: "OPTIONAL", title: "Tùy chọn khác", codes: OPTIONAL_SKILL_CODES },
+        ]
+      : [
+          {
+            key: "PRIORITY",
+            title: "Ưu tiên theo Đoàn (Trụ / Công)",
+            codes: PRIORITY_SKILL_CODES,
+          },
+          { key: "OPTIONAL", title: "Tùy chọn khác", codes: OPTIONAL_SKILL_CODES },
+          { key: "TO_VAN", title: "Nhóm Tố Vấn", codes: TO_VAN_SKILL_CODES },
+        ];
 
   return (
     <div
@@ -51,7 +86,7 @@ export default function SlotEditPopover({
       onClick={onClose}
     >
       <div
-        className="animate-modal-in w-full max-w-sm rounded-2xl border border-white/10 bg-[#121622] p-4 shadow-2xl"
+        className="animate-modal-in max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#121622] p-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-gray-800 pb-3">
@@ -71,7 +106,11 @@ export default function SlotEditPopover({
                 )}
               </div>
               <div className="text-xs text-gray-400">
-                {sect.name} • Team {slot.teamIndex} - Vị trí {slot.slotIndex}
+                {sect.name} • Team {slot.teamIndex}
+                {divisionMode
+                  ? ` (${divisionMode === "TOWER" ? "Trụ" : "Công"})`
+                  : ""}{" "}
+                - Vị trí {slot.slotIndex}
               </div>
             </div>
           </div>
@@ -80,6 +119,7 @@ export default function SlotEditPopover({
             type="button"
             onClick={onClose}
             className="rounded-lg p-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+            aria-label="Đóng"
           >
             <X className="h-4 w-4" />
           </button>
@@ -103,49 +143,72 @@ export default function SlotEditPopover({
             (Lead)
           </button>
 
-          {slot.sectCode === "TO_VAN" && (
-            <div className="space-y-1.5 rounded-xl border border-pink-500/25 bg-pink-950/15 p-3">
-              <div className="text-xs font-semibold text-pink-200">
-                Chọn Skill Tố Vấn (1 chạm)
+          {/* Picker Tuyệt kĩ cho toàn bộ 8 môn phái (1 người / 1 tuyệt kĩ) */}
+          <div className="space-y-3 rounded-xl border border-slate-700/60 bg-slate-950/50 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-100">
+                Chọn Tuyệt kĩ (1 người / 1 tuyệt kĩ)
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  aria-pressed={currentSkill === "LUU_PHONG"}
-                  onClick={() =>
-                    onUpdateSlot(coord, { assignedSkill: "Lưu Phong" })
-                  }
-                  className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs transition-all duration-150 ${
-                    currentSkill === "LUU_PHONG"
-                      ? "border-indigo-400 bg-indigo-500/20 font-semibold text-white ring-2 ring-indigo-500/30"
-                      : "border-slate-700/70 bg-slate-900/70 text-slate-400 hover:border-slate-500 hover:text-slate-200"
-                  }`}
-                >
-                  {currentSkill === "LUU_PHONG" && (
-                    <Check className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
-                  )}
-                  Lưu Phong
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={currentSkill === "TRUONG_CA_DIEP_VU"}
-                  onClick={() =>
-                    onUpdateSlot(coord, { assignedSkill: "Trường Ca / Điệp Vũ" })
-                  }
-                  className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs transition-all duration-150 ${
-                    currentSkill === "TRUONG_CA_DIEP_VU"
-                      ? "border-indigo-400 bg-indigo-500/20 font-semibold text-white ring-2 ring-indigo-500/30"
-                      : "border-slate-700/70 bg-slate-900/70 text-slate-400 hover:border-slate-500 hover:text-slate-200"
-                  }`}
-                >
-                  {currentSkill === "TRUONG_CA_DIEP_VU" && (
-                    <Check className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
-                  )}
-                  Trường Ca / Điệp Vũ
-                </button>
-              </div>
+              <button
+                type="button"
+                aria-pressed={currentSkill === null}
+                onClick={() => onUpdateSlot(coord, { assignedSkill: null })}
+                className={`rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                  currentSkill === null
+                    ? "border-slate-400 bg-slate-700/60 font-semibold text-white"
+                    : "border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500 hover:text-slate-200"
+                }`}
+              >
+                Không gắn
+              </button>
             </div>
-          )}
+
+            {groups.map((group) => (
+              <div key={group.key} className="space-y-1.5">
+                <div className="text-[11px] font-medium text-slate-400">
+                  {group.title}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  {group.codes.map((code) => {
+                    const meta = SKILLS[code];
+                    const active = currentSkill === code;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onUpdateSlot(coord, { assignedSkill: code })
+                        }
+                        style={
+                          active
+                            ? {
+                                borderColor: meta.borderHex,
+                                background: meta.bgGradient ?? meta.bgRgba,
+                                color: meta.textHex,
+                                boxShadow: `0 0 0 1px ${meta.borderHex}66`,
+                              }
+                            : {
+                                borderColor: `${meta.borderHex}55`,
+                                background: "rgba(15, 23, 42, 0.7)",
+                                color: meta.textHex,
+                              }
+                        }
+                        className={`flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2 py-2 text-[11px] transition-all duration-150 ${
+                          active
+                            ? "font-bold"
+                            : "font-medium opacity-80 hover:opacity-100"
+                        }`}
+                      >
+                        {active && <Check className="h-3 w-3 shrink-0" />}
+                        <span>{meta.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
 
           <button
             type="button"

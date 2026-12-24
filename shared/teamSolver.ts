@@ -1,8 +1,10 @@
 import {
   SECTS,
   SectCode,
+  SkillCode,
   TEAM_RULES,
   ToVanSkillType,
+  isTruongCaGroupSkill,
 } from "./constants";
 import {
   DPS_SECT_CODES,
@@ -14,6 +16,7 @@ import {
   getDivisionMode,
   isDpsSectCode,
 } from "./divisionConfig";
+import { PlayerSkillMemory, SkillMemoryEntry } from "./rosterPriority";
 import { ScrimShortageResult, computeScrimShortage } from "./scrimRecruitment";
 
 export interface SolverRosterPlayer {
@@ -41,7 +44,9 @@ export interface SolveFormationInput {
   roster: readonly SolverRosterPlayer[];
   staticGroups?: readonly SolverStaticGroup[];
   divisionHistory?: Record<string, Record<string, number>>;
+  teamHistory?: Record<string, Record<string, number>>;
   pairSynergy?: Record<string, number>;
+  skillMemory?: Record<string, PlayerSkillMemory>;
   preferredToVanSkill?: Record<string, ToVanSkillType | null | undefined>;
   options?: SolveFormationOptions;
 }
@@ -99,6 +104,7 @@ export interface SolverDiagnostics {
   towerFillerSlots: TaggedSlotDiagnostic[];
   teamScores: TeamScoreSummary[];
   emptySlotCount: number;
+  rememberedSkillCount: number;
   elapsedMs: number;
 }
 
@@ -153,31 +159,370 @@ function createMulberry32(seed: number): () => number {
   };
 }
 
-function formatToVanSkillLabel(skill: ToVanSkillType): string {
-  return skill === "LUU_PHONG" ? "Lưu Phong" : "Trường Ca / Điệp Vũ";
+export interface TeamSkillSuggestionMember {
+  discordId: string;
+  sectCode: SectCode;
+  preferredToVanSkill?: ToVanSkillType | null;
 }
 
-function pickToVanPairSkills(
-  p1: SolverRosterPlayer,
-  p2: SolverRosterPlayer,
+const QUAN_THIEN_PRIORITY: readonly SectCode[] = [
+  "HUYEN_CO",
+  "THAN_TUONG",
+  "CUU_LINH",
+] as const;
+
+const KIEM_PHA_PRIORITY: readonly SectCode[] = [
+  "TOAI_MONG",
+  "THAN_TUONG",
+  "LONG_NGAM",
+  "HUYEN_CO",
+] as const;
+
+function pickToVanPairSkillCodes(
+  p1: TeamSkillSuggestionMember,
+  p2: TeamSkillSuggestionMember,
   prefMap?: Record<string, ToVanSkillType | null | undefined>
-): [string, string] {
+): [SkillCode, SkillCode] {
   const pref1 = prefMap?.[p1.discordId] ?? p1.preferredToVanSkill ?? null;
   const pref2 = prefMap?.[p2.discordId] ?? p2.preferredToVanSkill ?? null;
 
   if (pref1 === "LUU_PHONG" && pref2 !== "LUU_PHONG") {
-    return [formatToVanSkillLabel("LUU_PHONG"), formatToVanSkillLabel("TRUONG_CA_DIEP_VU")];
+    return ["LUU_PHONG", "TRUONG_CA"];
   }
   if (pref1 === "TRUONG_CA_DIEP_VU" && pref2 !== "TRUONG_CA_DIEP_VU") {
-    return [formatToVanSkillLabel("TRUONG_CA_DIEP_VU"), formatToVanSkillLabel("LUU_PHONG")];
+    return ["TRUONG_CA", "LUU_PHONG"];
   }
   if (pref2 === "LUU_PHONG") {
-    return [formatToVanSkillLabel("TRUONG_CA_DIEP_VU"), formatToVanSkillLabel("LUU_PHONG")];
+    return ["TRUONG_CA", "LUU_PHONG"];
   }
   if (pref2 === "TRUONG_CA_DIEP_VU") {
-    return [formatToVanSkillLabel("LUU_PHONG"), formatToVanSkillLabel("TRUONG_CA_DIEP_VU")];
+    return ["LUU_PHONG", "TRUONG_CA"];
   }
-  return [formatToVanSkillLabel("LUU_PHONG"), formatToVanSkillLabel("TRUONG_CA_DIEP_VU")];
+  return ["LUU_PHONG", "TRUONG_CA"];
+}
+
+const TOWER_ONLY_SKILLS = new Set<SkillCode>([
+  "QUAN_THIEN",
+  "PHAP_THIEN",
+  "QUAN_QUANG",
+]);
+const COMBAT_ONLY_SKILLS = new Set<SkillCode>(["KIEM_PHA", "CUU_THIEN"]);
+const TO_VAN_SKILL_SET = new Set<SkillCode>(["LUU_PHONG", "TRUONG_CA", "DIEP_VU"]);
+
+function isSkillCompatibleWithMode(skill: SkillCode, mode: DivisionMode): boolean {
+  if (mode === "TOWER" && COMBAT_ONLY_SKILLS.has(skill)) return false;
+  if (mode === "COMBAT" && TOWER_ONLY_SKILLS.has(skill)) return false;
+  return true;
+}
+
+/**
+ * Lấy danh sách tuyệt kĩ ghi nhớ (đã lọc đúng phái hiện tại ở `computeSolverMemoryFromHistory`)
+ * theo thứ tự ưu tiên: đúng Đoàn (`byDivision`) -> đúng chế độ Trụ/Công (`byMode`) -> tổng thể (`overall`).
+ */
+export function getOrderedRememberedSkills(
+  memory: PlayerSkillMemory | undefined,
+  divisionMode: DivisionMode,
+  divisionKey?: string
+): SkillMemoryEntry[] {
+  if (!memory) return [];
+  const merged: SkillMemoryEntry[] = [];
+  const seen = new Set<SkillCode>();
+
+  const pushEntries = (list: readonly SkillMemoryEntry[] | undefined) => {
+    if (!list) return;
+    for (const entry of list) {
+      if (seen.has(entry.skill)) continue;
+      if (!isSkillCompatibleWithMode(entry.skill, divisionMode)) continue;
+      seen.add(entry.skill);
+      merged.push(entry);
+    }
+  };
+
+  if (divisionKey) {
+    pushEntries(memory.byDivision[divisionKey]);
+  }
+  pushEntries(memory.byMode[divisionMode]);
+  pushEntries(memory.overall);
+  return merged;
+}
+
+function compareSkillStrength(a: SkillMemoryEntry | null, b: SkillMemoryEntry | null): number {
+  if (!a && !b) return 0;
+  if (a && !b) return -1;
+  if (!a && b) return 1;
+  if (b!.count !== a!.count) return b!.count - a!.count;
+  return b!.lastPlayedAt.localeCompare(a!.lastPlayedAt);
+}
+
+/**
+ * Tự động gợi ý tuyệt kĩ (mỗi người tối đa 1 skill, không ghi đè lẫn nhau)
+ * cho 1 team, ưu tiên giữ lại tuyệt kĩ quen dùng (nếu có `skillMemory` đúng phái hiện tại):
+ * 1. TO_VAN: ưu tiên cặp 1 LUU_PHONG + 1 (TRUONG_CA | DIEP_VU) theo lịch sử/thói quen
+ * 2. THIET_Y: ưu tiên người quen cầm THAI_CUC_DO, nếu chưa ai nhớ thì gán cho THIET_Y
+ * 3. TOWER: 1 QUAN_THIEN (ưu tiên người nhớ > HUYEN_CO > THAN_TUONG > CUU_LINH),
+ *    người còn lại giữ skill nhớ (nếu có) hoặc fallback HC -> PHAP_THIEN, LN -> QUAN_QUANG
+ * 4. COMBAT: 1 KIEM_PHA (ưu tiên người nhớ > TOAI_MONG > THAN_TUONG > LONG_NGAM > HUYEN_CO),
+ *    người còn lại giữ skill nhớ (nếu có) hoặc fallback CL -> CUU_THIEN
+ */
+export function suggestTeamSkills(
+  members: readonly TeamSkillSuggestionMember[],
+  divisionMode: DivisionMode,
+  preferredToVanSkillMap?: Record<string, ToVanSkillType | null | undefined>,
+  options?: {
+    divisionKey?: string;
+    skillMemory?: Record<string, PlayerSkillMemory>;
+  }
+): Map<string, SkillCode> {
+  const assigned = new Map<string, SkillCode>();
+  const skillMemory = options?.skillMemory;
+  const divisionKey = options?.divisionKey;
+
+  const rememberedByMember = new Map<string, SkillMemoryEntry[]>();
+  for (const m of members) {
+    rememberedByMember.set(
+      m.discordId,
+      getOrderedRememberedSkills(skillMemory?.[m.discordId], divisionMode, divisionKey)
+    );
+  }
+
+  // 1. Tố Vấn
+  const toVanMembers = members.filter((m) => m.sectCode === "TO_VAN");
+  const getToVanRemembered = (m: TeamSkillSuggestionMember): SkillMemoryEntry | null => {
+    const list = rememberedByMember.get(m.discordId) ?? [];
+    return list.find((e) => TO_VAN_SKILL_SET.has(e.skill)) ?? null;
+  };
+  const getToVanFallbackSkill = (m: TeamSkillSuggestionMember): SkillCode | null => {
+    const pref = preferredToVanSkillMap?.[m.discordId] ?? m.preferredToVanSkill ?? null;
+    if (pref === "LUU_PHONG") return "LUU_PHONG";
+    if (pref === "TRUONG_CA_DIEP_VU") return "TRUONG_CA";
+    return null;
+  };
+
+  if (toVanMembers.length >= 2) {
+    const m0 = toVanMembers[0];
+    const m1 = toVanMembers[1];
+    const rem0 = getToVanRemembered(m0);
+    const rem1 = getToVanRemembered(m1);
+
+    const s0Cand = rem0?.skill ?? getToVanFallbackSkill(m0);
+    const s1Cand = rem1?.skill ?? getToVanFallbackSkill(m1);
+
+    const is0Lp = s0Cand === "LUU_PHONG";
+    const is0Tc = isTruongCaGroupSkill(s0Cand);
+    const is1Lp = s1Cand === "LUU_PHONG";
+    const is1Tc = isTruongCaGroupSkill(s1Cand);
+
+    if (is0Lp && is1Tc) {
+      assigned.set(m0.discordId, s0Cand!);
+      assigned.set(m1.discordId, s1Cand!);
+    } else if (is0Tc && is1Lp) {
+      assigned.set(m0.discordId, s0Cand!);
+      assigned.set(m1.discordId, s1Cand!);
+    } else if (is0Lp && is1Lp) {
+      if (compareSkillStrength(rem0, rem1) <= 0) {
+        assigned.set(m0.discordId, "LUU_PHONG");
+        assigned.set(m1.discordId, "TRUONG_CA");
+      } else {
+        assigned.set(m1.discordId, "LUU_PHONG");
+        assigned.set(m0.discordId, "TRUONG_CA");
+      }
+    } else if (is0Tc && is1Tc) {
+      if (compareSkillStrength(rem0, rem1) <= 0) {
+        assigned.set(m0.discordId, s0Cand!);
+        assigned.set(m1.discordId, "LUU_PHONG");
+      } else {
+        assigned.set(m1.discordId, s1Cand!);
+        assigned.set(m0.discordId, "LUU_PHONG");
+      }
+    } else if (is0Lp) {
+      assigned.set(m0.discordId, "LUU_PHONG");
+      assigned.set(m1.discordId, "TRUONG_CA");
+    } else if (is0Tc) {
+      assigned.set(m0.discordId, s0Cand!);
+      assigned.set(m1.discordId, "LUU_PHONG");
+    } else if (is1Lp) {
+      assigned.set(m0.discordId, "TRUONG_CA");
+      assigned.set(m1.discordId, "LUU_PHONG");
+    } else if (is1Tc) {
+      assigned.set(m0.discordId, "LUU_PHONG");
+      assigned.set(m1.discordId, s1Cand!);
+    } else {
+      const [s1, s2] = pickToVanPairSkillCodes(m0, m1, preferredToVanSkillMap);
+      assigned.set(m0.discordId, s1);
+      assigned.set(m1.discordId, s2);
+    }
+  } else if (toVanMembers.length === 1) {
+    const tv = toVanMembers[0];
+    const rem = getToVanRemembered(tv);
+    assigned.set(tv.discordId, rem?.skill ?? getToVanFallbackSkill(tv) ?? "LUU_PHONG");
+  }
+
+  // 2. Thiết Y -> Thái Cực Đồ (ưu tiên người nhớ THAI_CUC_DO nếu có)
+  const thietYMembers = members.filter(
+    (m) => m.sectCode === "THIET_Y" && !assigned.has(m.discordId)
+  );
+  if (thietYMembers.length > 0) {
+    let thaiCucAssigned = false;
+    const tyWhoRemembered = thietYMembers.find((m) =>
+      (rememberedByMember.get(m.discordId) ?? []).some((e) => e.skill === "THAI_CUC_DO")
+    );
+    if (tyWhoRemembered) {
+      assigned.set(tyWhoRemembered.discordId, "THAI_CUC_DO");
+      thaiCucAssigned = true;
+    } else {
+      const otherWhoRemembered = members.find(
+        (m) =>
+          !assigned.has(m.discordId) &&
+          (rememberedByMember.get(m.discordId) ?? [])[0]?.skill === "THAI_CUC_DO"
+      );
+      if (otherWhoRemembered) {
+        assigned.set(otherWhoRemembered.discordId, "THAI_CUC_DO");
+        thaiCucAssigned = true;
+      }
+    }
+
+    if (!thaiCucAssigned) {
+      assigned.set(thietYMembers[0].discordId, "THAI_CUC_DO");
+    }
+
+    for (const ty of thietYMembers) {
+      if (assigned.has(ty.discordId)) continue;
+      const topRem = (rememberedByMember.get(ty.discordId) ?? []).find(
+        (e) => e.skill !== "QUAN_THIEN" && e.skill !== "KIEM_PHA"
+      );
+      assigned.set(ty.discordId, topRem ? topRem.skill : "THAI_CUC_DO");
+    }
+  }
+
+  // 3. Phân nhánh theo chế độ Đoàn (TOWER / COMBAT)
+  const assignUniqueTeamSkill = (
+    requiredSkill: "QUAN_THIEN" | "KIEM_PHA",
+    prioritySects: readonly SectCode[]
+  ) => {
+    const rememberedCandidates = members
+      .filter((m) => !assigned.has(m.discordId))
+      .map((m) => {
+        const entry = (rememberedByMember.get(m.discordId) ?? []).find(
+          (e) => e.skill === requiredSkill
+        );
+        return entry ? { member: m, entry } : null;
+      })
+      .filter((x): x is { member: TeamSkillSuggestionMember; entry: SkillMemoryEntry } => x !== null)
+      .sort((a, b) => compareSkillStrength(a.entry, b.entry));
+
+    if (rememberedCandidates.length > 0) {
+      assigned.set(rememberedCandidates[0].member.discordId, requiredSkill);
+      return;
+    }
+
+    // Fallback theo thứ tự phái, ưu tiên người CHƯA có skill ghi nhớ riêng trước
+    for (const sect of prioritySects) {
+      const candidates = members.filter(
+        (m) => m.sectCode === sect && !assigned.has(m.discordId)
+      );
+      if (candidates.length === 0) continue;
+      const withoutRemembered = candidates.find(
+        (m) => (rememberedByMember.get(m.discordId) ?? []).length === 0
+      );
+      assigned.set((withoutRemembered ?? candidates[0]).discordId, requiredSkill);
+      return;
+    }
+  };
+
+  if (divisionMode === "TOWER") {
+    assignUniqueTeamSkill("QUAN_THIEN", QUAN_THIEN_PRIORITY);
+
+    // Gán skill ghi nhớ (tránh trùng QUAN_THIEN) cho các thành viên còn lại
+    for (const m of members) {
+      if (assigned.has(m.discordId)) continue;
+      const remembered = (rememberedByMember.get(m.discordId) ?? []).find(
+        (e) => e.skill !== "QUAN_THIEN"
+      );
+      if (remembered) {
+        assigned.set(m.discordId, remembered.skill);
+      } else if (m.sectCode === "HUYEN_CO") {
+        assigned.set(m.discordId, "PHAP_THIEN");
+      } else if (m.sectCode === "LONG_NGAM") {
+        assigned.set(m.discordId, "QUAN_QUANG");
+      }
+    }
+  } else {
+    assignUniqueTeamSkill("KIEM_PHA", KIEM_PHA_PRIORITY);
+
+    // Gán skill ghi nhớ (tránh trùng KIEM_PHA) cho các thành viên còn lại
+    for (const m of members) {
+      if (assigned.has(m.discordId)) continue;
+      const remembered = (rememberedByMember.get(m.discordId) ?? []).find(
+        (e) => e.skill !== "KIEM_PHA"
+      );
+      if (remembered) {
+        assigned.set(m.discordId, remembered.skill);
+      } else if (m.sectCode === "CUU_LINH") {
+        assigned.set(m.discordId, "CUU_THIEN");
+      }
+    }
+  }
+
+  return assigned;
+}
+
+/**
+ * Tự động gợi ý lại tuyệt kĩ cho toàn bộ các team đang có người trong đội hình.
+ */
+export function suggestFormationSkills<
+  T extends {
+    divisionIndex: number;
+    teamIndex: number;
+    discordId: string;
+    sectCode: SectCode;
+    assignedSkill?: string | null;
+  },
+>(
+  layout: readonly FormationDivisionConfig[],
+  slots: readonly T[],
+  preferredToVanSkillMap?: Record<string, ToVanSkillType | null | undefined>,
+  skillMemory?: Record<string, PlayerSkillMemory>
+): Array<T & { assignedSkill: SkillCode | null }> {
+  const divInfoByIndex = new Map<number, { mode: DivisionMode; key: string }>();
+  for (const div of layout) {
+    divInfoByIndex.set(div.divisionIndex, {
+      mode: getDivisionMode(div),
+      key: div.divisionKey,
+    });
+  }
+
+  const byTeam = new Map<string, T[]>();
+  for (const s of slots) {
+    const key = `${s.divisionIndex}:${s.teamIndex}`;
+    const arr = byTeam.get(key) ?? [];
+    arr.push(s);
+    byTeam.set(key, arr);
+  }
+
+  const skillBySlotKey = new Map<string, SkillCode>();
+  for (const [teamKey, teamSlots] of byTeam.entries()) {
+    const divIdx = teamSlots[0].divisionIndex;
+    const divInfo = divInfoByIndex.get(divIdx) ?? { mode: "COMBAT" as DivisionMode, key: "" };
+    const suggested = suggestTeamSkills(
+      teamSlots.map((s) => ({
+        discordId: s.discordId,
+        sectCode: s.sectCode,
+        preferredToVanSkill: preferredToVanSkillMap?.[s.discordId] ?? null,
+      })),
+      divInfo.mode,
+      preferredToVanSkillMap,
+      { divisionKey: divInfo.key, skillMemory }
+    );
+    for (const [discordId, skill] of suggested.entries()) {
+      skillBySlotKey.set(`${teamKey}:${discordId}`, skill);
+    }
+  }
+
+  return slots.map((s) => ({
+    ...s,
+    assignedSkill:
+      skillBySlotKey.get(`${s.divisionIndex}:${s.teamIndex}:${s.discordId}`) ?? null,
+  }));
 }
 
 /**
@@ -269,6 +614,7 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
         towerFillerSlots,
         teamScores: [],
         emptySlotCount: 0,
+        rememberedSkillCount: 0,
         elapsedMs: 0,
       },
     };
@@ -852,6 +1198,7 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
   // ============================================================================
   interface TemplateSlotRef {
     teamId: number;
+    teamIndex: number;
     divisionIndex: number;
     divisionKey: string;
     kind: "TO_VAN" | "THIET_Y" | "DPS";
@@ -873,6 +1220,7 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
       if (p) usedIds.add(p.discordId);
       slotRefs.push({
         teamId: team.id,
+        teamIndex: team.teamIndex,
         divisionIndex: team.divisionIndex,
         divisionKey: team.divisionKey,
         kind: "TO_VAN",
@@ -889,6 +1237,7 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
       usedIds.add(p.discordId);
       slotRefs.push({
         teamId: team.id,
+        teamIndex: team.teamIndex,
         divisionIndex: team.divisionIndex,
         divisionKey: team.divisionKey,
         kind: "THIET_Y",
@@ -911,6 +1260,7 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
   }
 
   const divHistory = input.divisionHistory ?? {};
+  const teamHistory = input.teamHistory ?? {};
   const pairSynergy = input.pairSynergy ?? {};
 
   const dpsSlotRefs: TemplateSlotRef[] = [];
@@ -920,6 +1270,7 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
       if (!sect) continue;
       const ref: TemplateSlotRef = {
         teamId: team.id,
+        teamIndex: team.teamIndex,
         divisionIndex: team.divisionIndex,
         divisionKey: team.divisionKey,
         kind: "DPS",
@@ -934,17 +1285,20 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
     }
   }
 
-  // Khởi tạo tham lam cho DPS dựa trên lịch sử đi Đoàn
+  // Khởi tạo tham lam cho DPS dựa trên lịch sử đi Đoàn & Team
   for (const ref of dpsSlotRefs) {
     const pool = dpsPoolBySect.get(ref.sectCode as DpsSectCode) ?? [];
     let bestIdx = -1;
-    let bestHist = -1;
+    let bestScore = -1;
+    const teamHistKey = `${ref.divisionKey}::${ref.teamIndex}`;
     for (let i = 0; i < pool.length; i += 1) {
       const cand = pool[i];
       if (usedIds.has(cand.discordId)) continue;
       const hist = divHistory[cand.discordId]?.[ref.divisionKey] ?? 0;
-      if (hist > bestHist) {
-        bestHist = hist;
+      const tHist = teamHistory[cand.discordId]?.[teamHistKey] ?? 0;
+      const initScore = hist * 10 + tHist * 3;
+      if (initScore > bestScore) {
+        bestScore = initScore;
         bestIdx = i;
       }
     }
@@ -988,6 +1342,13 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
       total += 100 + Math.min(75, histCount * 15);
     }
 
+    // 1b. TEAM_HISTORY (+25 base + cap +15 để giữ đúng Team quen thuộc trong cùng Đoàn)
+    const teamHistCount =
+      teamHistory[player.discordId]?.[`${targetRef.divisionKey}::${targetRef.teamIndex}`] ?? 0;
+    if (teamHistCount > 0) {
+      total += 25 + Math.min(15, teamHistCount * 5);
+    }
+
     const teammates = refsByTeam.get(targetRef.teamId) ?? [];
     for (const mateRef of teammates) {
       const mate = mateRef.player;
@@ -1017,7 +1378,7 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
     return total;
   };
 
-  for (let pass = 0; pass < 6; pass += 1) {
+  for (let pass = 0; pass < 8; pass += 1) {
     let swappedAny = false;
     for (const [, sameSectRefs] of refsBySect.entries()) {
       if (sameSectRefs.length < 2) continue;
@@ -1051,6 +1412,7 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
   const solvedSlots: SolvedSlotOutput[] = [];
   const teamScores: TeamScoreSummary[] = [];
   let emptySlotCount = 0;
+  let rememberedSkillCount = 0;
 
   for (const team of teams) {
     const teamRefs = (refsByTeam.get(team.id) ?? []).filter((r) => r.player !== null);
@@ -1058,23 +1420,24 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
     const thietYRefs = teamRefs.filter((r) => r.kind === "THIET_Y");
     const dpsRefs = teamRefs.filter((r) => r.kind === "DPS");
 
-    // Gán skill Tố Vấn
-    const tvSkills = new Map<string, string>();
-    if (toVanRefs.length === 2 && toVanRefs[0].player && toVanRefs[1].player) {
-      const [s1, s2] = pickToVanPairSkills(
-        toVanRefs[0].player,
-        toVanRefs[1].player,
-        input.preferredToVanSkill
-      );
-      tvSkills.set(toVanRefs[0].player.discordId, s1);
-      tvSkills.set(toVanRefs[1].player.discordId, s2);
-    } else if (toVanRefs.length === 1 && toVanRefs[0].player) {
-      const p = toVanRefs[0].player;
-      const pref = input.preferredToVanSkill?.[p.discordId] ?? p.preferredToVanSkill ?? "LUU_PHONG";
-      tvSkills.set(p.discordId, formatToVanSkillLabel(pref));
-    }
-
     const orderedRefs = [...toVanRefs, ...thietYRefs, ...dpsRefs];
+    const teamSkills = suggestTeamSkills(
+      orderedRefs
+        .map((r) => r.player)
+        .filter((p): p is SolverRosterPlayer => p !== null)
+        .map((p) => ({
+          discordId: p.discordId,
+          sectCode: p.sectCode,
+          preferredToVanSkill: p.preferredToVanSkill ?? null,
+        })),
+      team.divisionMode,
+      input.preferredToVanSkill,
+      {
+        divisionKey: team.divisionKey,
+        skillMemory: input.skillMemory,
+      }
+    );
+
     let slotCounter = 1;
     let teamTotalScore = 0;
     let hasLead = false;
@@ -1111,6 +1474,18 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
         });
       }
 
+      const assignedSkill = teamSkills.get(p.discordId) ?? null;
+      if (assignedSkill && input.skillMemory?.[p.discordId]) {
+        const rememberedList = getOrderedRememberedSkills(
+          input.skillMemory[p.discordId],
+          team.divisionMode,
+          team.divisionKey
+        );
+        if (rememberedList.some((e) => e.skill === assignedSkill)) {
+          rememberedSkillCount += 1;
+        }
+      }
+
       solvedSlots.push({
         divisionIndex: team.divisionIndex,
         divisionKey: team.divisionKey,
@@ -1120,7 +1495,7 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
         ingameName: p.ingameName,
         sectCode: p.sectCode,
         isGuest: Boolean(p.isGuest),
-        assignedSkill: tvSkills.get(p.discordId) ?? null,
+        assignedSkill,
         isTeamLead: makeLead,
         isTowerOverflow: ref.isTowerOverflow,
         isTowerFiller: ref.isTowerFiller,
@@ -1157,6 +1532,7 @@ export function solveFormation(input: SolveFormationInput): SolveFormationResult
       towerFillerSlots,
       teamScores,
       emptySlotCount,
+      rememberedSkillCount,
       elapsedMs: Math.round((endedAt - startedAt) * 100) / 100,
     },
   };

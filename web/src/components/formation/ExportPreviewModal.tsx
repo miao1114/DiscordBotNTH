@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { FormationDivisionConfig } from "@shared/divisionConfig";
 import { FormationValidationIssue } from "@shared/validation";
-import FormationExportCanvas, { EXPORT_CANVAS_WIDTH } from "./FormationExportCanvas";
+import FormationExportCanvas, { getExportCanvasWidth } from "./FormationExportCanvas";
 import { EventDetailDto, PlacedSlotState, PoolPlayerView } from "./types";
 
 interface ExportPreviewModalProps {
@@ -136,9 +136,10 @@ export default function ExportPreviewModal({
   const errorCount = issues.filter((i) => i.level === "error").length;
   const warningCount = issues.filter((i) => i.level === "warning").length;
 
+  const canvasWidth = getExportCanvasWidth(layout);
   const availableWidth = Math.max(240, (fitWidth > 0 ? fitWidth : 880) - 2);
-  const scale = fullZoom ? 1 : Math.min(1, availableWidth / EXPORT_CANVAS_WIDTH);
-  const scaledWidth = Math.floor(EXPORT_CANVAS_WIDTH * scale);
+  const scale = fullZoom ? 1 : Math.min(1, availableWidth / canvasWidth);
+  const scaledWidth = Math.floor(canvasWidth * scale);
   const scaledHeight = canvasHeight > 0 ? Math.ceil(canvasHeight * scale) : undefined;
 
   async function handleDownloadPng() {
@@ -405,7 +406,7 @@ export default function ExportPreviewModal({
               >
                 <div
                   style={{
-                    width: EXPORT_CANVAS_WIDTH,
+                    width: canvasWidth,
                     transform: `scale(${scale})`,
                     transformOrigin: "top left",
                   }}

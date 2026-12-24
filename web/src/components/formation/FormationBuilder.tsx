@@ -27,11 +27,19 @@ import {
   Save,
   Sparkles,
   Trash2,
+  UserX,
   Users,
   Wand2,
   X,
 } from "lucide-react";
-import { SECTS, TEAM_RULES, ToVanSkillType } from "@shared/constants";
+import {
+  SECTS,
+  SectCode,
+  TEAM_RULES,
+  ToVanSkillType,
+  isTruongCaGroupSkill,
+  normalizeSkillCode,
+} from "@shared/constants";
 import {
   FormationDivisionConfig,
   createDefaultBangChienLayout,
@@ -39,16 +47,27 @@ import {
   parseLayoutConfig,
   suggestTowerHint,
 } from "@shared/divisionConfig";
-import { computePlayerHistory, splitRosterByPriority } from "@shared/rosterPriority";
+import {
+  computeSolverMemoryFromHistory,
+  splitRosterByPriority,
+} from "@shared/rosterPriority";
 import { computeScrimShortage } from "@shared/scrimRecruitment";
-import { SolverDiagnostics, solveFormation } from "@shared/teamSolver";
-import { normalizeToVanSkill, validateFormation } from "@shared/validation";
+import {
+  SolverDiagnostics,
+  getOrderedRememberedSkills,
+  solveFormation,
+  suggestFormationSkills,
+} from "@shared/teamSolver";
+import { validateFormation } from "@shared/validation";
 import ConfirmModal, { ConfirmModalVariant } from "@/components/ConfirmModal";
 import ToastContainer, { useToast } from "@/components/ToastContainer";
-import { createDemoFilledSlots } from "@/lib/demoMockData";
+import {
+  DEMO_UNREGISTERED_MEMBERS,
+  createDemoFilledSlots,
+} from "@/lib/demoMockData";
 import ExportPreviewModal from "./ExportPreviewModal";
 import FormationExportCanvas, {
-  EXPORT_CANVAS_WIDTH,
+  getExportCanvasWidth,
   renderFormationCanvasToPng,
 } from "./FormationExportCanvas";
 import ManualAddModal, { ManualAddTargetSlot } from "./ManualAddModal";
@@ -59,6 +78,9 @@ import SlotEditPopover from "./SlotEditPopover";
 import StaticGroupsModal from "./StaticGroupsModal";
 import StrategyModal from "./StrategyModal";
 import TeamGrid from "./TeamGrid";
+import UnregisteredMembersModal, {
+  UnregisteredMemberItem,
+} from "./UnregisteredMembersModal";
 import {
   ActiveRecruitmentDto,
   EventBuilderPayload,
@@ -127,6 +149,11 @@ export default function FormationBuilder({
   const [staticGroupsOpen, setStaticGroupsOpen] = useState<boolean>(false);
   const [recruitOpen, setRecruitOpen] = useState<boolean>(false);
   const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [unregisteredOpen, setUnregisteredOpen] = useState<boolean>(false);
+  const [unregisteredRaw, setUnregisteredRaw] = useState<UnregisteredMemberItem[]>([]);
+  const [unregisteredLoading, setUnregisteredLoading] = useState<boolean>(false);
+  const [unregisteredWarning, setUnregisteredWarning] = useState<string | null>(null);
+  const [unregisteredError, setUnregisteredError] = useState<string | null>(null);
   const [manualAddModalState, setManualAddModalState] = useState<{
     open: boolean;
     targetSlot: ManualAddTargetSlot | null;
@@ -261,7 +288,8 @@ export default function FormationBuilder({
             sectCode: s.sect_code!,
             isGuest: Boolean(s.is_guest),
             isManualAdd: manualSignupSet.has(s.discord_id!),
-            assignedSkill: s.assigned_skill ?? null,
+            assignedSkill:
+              normalizeSkillCode(s.assigned_skill) ?? s.assigned_skill ?? null,
             isTeamLead: Boolean(s.is_team_lead),
           }));
 
@@ -313,6 +341,63 @@ export default function FormationBuilder({
     }
     return set;
   }, [data?.signups]);
+
+  const allSignupDiscordIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of data?.signups ?? []) {
+      set.add(s.discord_id);
+    }
+    return set;
+  }, [data?.signups]);
+
+  const unregisteredMembers = useMemo(
+    () => unregisteredRaw.filter((m) => !allSignupDiscordIds.has(m.discordId)),
+    [unregisteredRaw, allSignupDiscordIds]
+  );
+
+  const fetchUnregisteredMembers = useCallback(async () => {
+    if (isDemoMode) {
+      setUnregisteredRaw(DEMO_UNREGISTERED_MEMBERS);
+      setUnregisteredWarning("Chế độ Demo: đang hiển thị danh sách Bang Chúng mẫu.");
+      setUnregisteredError(null);
+      return;
+    }
+
+    setUnregisteredLoading(true);
+    setUnregisteredError(null);
+    setUnregisteredWarning(null);
+    try {
+      const res = await fetch(
+        `/api/events/${encodeURIComponent(eventId)}/guild-members?mode=unregistered`,
+        { cache: "no-store" }
+      );
+      const json = (await res.json()) as {
+        members?: UnregisteredMemberItem[];
+        warning?: string | null;
+        error?: string;
+      };
+      if (!res.ok) {
+        setUnregisteredError(
+          json.error ?? "Không thể tải danh sách thành viên chưa báo danh."
+        );
+        setUnregisteredRaw([]);
+        return;
+      }
+      setUnregisteredRaw(json.members ?? []);
+      setUnregisteredWarning(json.warning ?? null);
+    } catch {
+      setUnregisteredError(
+        "Lỗi kết nối khi tải danh sách thành viên chưa báo danh."
+      );
+    } finally {
+      setUnregisteredLoading(false);
+    }
+  }, [eventId, isDemoMode]);
+
+  useEffect(() => {
+    if (!data) return;
+    void fetchUnregisteredMembers();
+  }, [data?.event.id, fetchUnregisteredMembers]);
 
   const canManualAdd = Boolean(
     data &&
@@ -489,6 +574,19 @@ export default function FormationBuilder({
     [layout, activeSignups]
   );
 
+  // Trí nhớ đội hình & tuyệt kĩ đã lọc theo đúng môn phái hiện tại (đổi phái tự đặt lại)
+  const solverMemory = useMemo(() => {
+    const currentSectByDiscordId = new Map<string, SectCode>();
+    for (const s of activeSignups) {
+      currentSectByDiscordId.set(s.discord_id, s.sect_code);
+    }
+    return computeSolverMemoryFromHistory(
+      data?.historyFormations ?? [],
+      data?.historySlots ?? [],
+      currentSectByDiscordId
+    );
+  }, [activeSignups, data?.historyFormations, data?.historySlots]);
+
   const handleRunAutoSolver = useCallback(
     (targetLayout?: FormationDivisionConfig[]) => {
       if (!data) return;
@@ -506,19 +604,6 @@ export default function FormationBuilder({
         };
       });
 
-      const history = computePlayerHistory(
-        data.historyFormations ?? [],
-        data.historySlots ?? []
-      );
-      const pairSynergy: Record<string, number> = {};
-      for (const pair of history.allPairs) {
-        const key =
-          pair.playerA < pair.playerB
-            ? `${pair.playerA}::${pair.playerB}`
-            : `${pair.playerB}::${pair.playerA}`;
-        pairSynergy[key] = pair.synergyScore;
-      }
-
       const preferredToVanSkill: Record<string, ToVanSkillType | null> = {};
       for (const p of data.profiles ?? []) {
         preferredToVanSkill[p.discord_id] = p.preferred_to_van_skill ?? null;
@@ -535,8 +620,10 @@ export default function FormationBuilder({
             preferredRole: g.preferred_role,
             memberDiscordIds: g.member_discord_ids,
           })),
-        divisionHistory: history.divisionHistory,
-        pairSynergy,
+        divisionHistory: solverMemory.divisionHistory,
+        teamHistory: solverMemory.teamHistory,
+        pairSynergy: solverMemory.pairSynergy,
+        skillMemory: solverMemory.skillMemory,
         preferredToVanSkill,
       });
 
@@ -561,10 +648,44 @@ export default function FormationBuilder({
       setTapSelection(null);
       setIsDirty(true);
       setSaveStatusText("Chưa lưu");
-      showToast("Đã tự động xếp đội hình", "info");
+      showToast(
+        result.diagnostics.rememberedSkillCount > 0
+          ? `Đã tự động xếp & nhớ lại ${result.diagnostics.rememberedSkillCount} tuyệt kĩ quen dùng`
+          : "Đã tự động xếp đội hình",
+        "info"
+      );
     },
-    [data, layout, rankedRoster.mainPlayers, profileByDiscordId, staticGroups, manualAddIds, showToast]
+    [
+      data,
+      layout,
+      rankedRoster.mainPlayers,
+      profileByDiscordId,
+      staticGroups,
+      solverMemory,
+      manualAddIds,
+      showToast,
+    ]
   );
+
+  const handleAutoSuggestSkills = useCallback(() => {
+    if (!data || slots.length === 0) return;
+    const preferredToVanSkill: Record<string, ToVanSkillType | null> = {};
+    for (const p of data.profiles ?? []) {
+      preferredToVanSkill[p.discord_id] = p.preferred_to_van_skill ?? null;
+    }
+    setSlots((prev) =>
+      suggestFormationSkills(layout, prev, preferredToVanSkill, solverMemory.skillMemory)
+    );
+    setIsDirty(true);
+    setSaveStatusText("Chưa lưu");
+    const hasMemory = Object.keys(solverMemory.skillMemory).length > 0;
+    showToast(
+      hasMemory
+        ? "Đã gợi ý tuyệt kĩ (ưu tiên lịch sử quen dùng cùng phái)"
+        : "Đã tự động gợi ý tuyệt kĩ theo đoàn Trụ/Công",
+      "success"
+    );
+  }, [data, layout, slots.length, solverMemory.skillMemory, showToast]);
 
   const buildNewSlotFromPool = useCallback(
     (
@@ -573,10 +694,18 @@ export default function FormationBuilder({
       currentSlots: PlacedSlotState[]
     ): PlacedSlotState => {
       const profile = profileByDiscordId.get(player.discordId);
+      const targetDiv = layout.find((d) => d.divisionIndex === coord.divisionIndex);
+      const targetMode = targetDiv ? getDivisionMode(targetDiv) : "COMBAT";
+      const remembered = getOrderedRememberedSkills(
+        solverMemory.skillMemory[player.discordId],
+        targetMode,
+        targetDiv?.divisionKey
+      );
+
       let assignedSkill: string | null = null;
 
       if (player.sectCode === "TO_VAN") {
-        // Ưu tiên skill thói quen nếu chưa trùng trong team, ngược lại chọn skill còn thiếu
+        // Ưu tiên skill Tố Vấn ghi nhớ (đúng phái) -> thói quen -> skill còn thiếu trong team
         const teamToVanSkills = currentSlots
           .filter(
             (s) =>
@@ -584,25 +713,42 @@ export default function FormationBuilder({
               s.teamIndex === coord.teamIndex &&
               s.sectCode === "TO_VAN"
           )
-          .map((s) => normalizeToVanSkill(s.assignedSkill));
+          .map((s) => normalizeSkillCode(s.assignedSkill));
 
+        const hasLuuPhong = teamToVanSkills.includes("LUU_PHONG");
+        const hasTruongCa = teamToVanSkills.some((sk) => isTruongCaGroupSkill(sk));
+        const remTvSkill =
+          remembered.find(
+            (e) =>
+              e.skill === "LUU_PHONG" ||
+              e.skill === "TRUONG_CA" ||
+              e.skill === "DIEP_VU"
+          )?.skill ?? null;
         const preferred = profile?.preferred_to_van_skill ?? null;
-        if (preferred === "LUU_PHONG" && !teamToVanSkills.includes("LUU_PHONG")) {
-          assignedSkill = "Lưu Phong";
-        } else if (
-          preferred === "TRUONG_CA_DIEP_VU" &&
-          !teamToVanSkills.includes("TRUONG_CA_DIEP_VU")
-        ) {
-          assignedSkill = "Trường Ca / Điệp Vũ";
-        } else if (!teamToVanSkills.includes("LUU_PHONG")) {
-          assignedSkill = "Lưu Phong";
-        } else if (!teamToVanSkills.includes("TRUONG_CA_DIEP_VU")) {
-          assignedSkill = "Trường Ca / Điệp Vũ";
+
+        if (remTvSkill === "LUU_PHONG" && !hasLuuPhong) {
+          assignedSkill = "LUU_PHONG";
+        } else if (isTruongCaGroupSkill(remTvSkill) && !hasTruongCa) {
+          assignedSkill = remTvSkill;
+        } else if (preferred === "LUU_PHONG" && !hasLuuPhong) {
+          assignedSkill = "LUU_PHONG";
+        } else if (preferred === "TRUONG_CA_DIEP_VU" && !hasTruongCa) {
+          assignedSkill = "TRUONG_CA";
+        } else if (!hasLuuPhong) {
+          assignedSkill = "LUU_PHONG";
+        } else if (!hasTruongCa) {
+          assignedSkill = isTruongCaGroupSkill(remTvSkill) ? remTvSkill : "TRUONG_CA";
+        } else if (remTvSkill) {
+          assignedSkill = remTvSkill;
         } else if (preferred === "LUU_PHONG") {
-          assignedSkill = "Lưu Phong";
+          assignedSkill = "LUU_PHONG";
         } else if (preferred === "TRUONG_CA_DIEP_VU") {
-          assignedSkill = "Trường Ca / Điệp Vũ";
+          assignedSkill = "TRUONG_CA";
         }
+      } else if (remembered.length > 0) {
+        assignedSkill = remembered[0].skill;
+      } else if (player.sectCode === "THIET_Y") {
+        assignedSkill = "THAI_CUC_DO";
       }
 
       return {
@@ -618,7 +764,7 @@ export default function FormationBuilder({
         isTeamLead: false,
       };
     },
-    [profileByDiscordId]
+    [profileByDiscordId, layout, solverMemory.skillMemory]
   );
 
   const placeFromPool = useCallback(
@@ -1177,6 +1323,17 @@ export default function FormationBuilder({
     );
   }, [editingSlotCoord, slots]);
 
+  const editingSlotDivisionMode = useMemo(() => {
+    if (!editingSlot) return undefined;
+    const div = layout.find((d) => d.divisionIndex === editingSlot.divisionIndex);
+    return div ? getDivisionMode(div) : undefined;
+  }, [editingSlot, layout]);
+
+  const exportCanvasWidth = useMemo(
+    () => getExportCanvasWidth(layout),
+    [layout]
+  );
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center gap-2 text-sm text-gray-400">
@@ -1323,6 +1480,40 @@ export default function FormationBuilder({
               >
                 <Users className="h-3.5 w-3.5 text-emerald-400" />
                 <span>Nhóm cố định ({staticGroups.length})</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={slots.length === 0}
+                onClick={handleAutoSuggestSkills}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-200 disabled:pointer-events-none disabled:opacity-40"
+                title="Tự động gợi ý tuyệt kĩ cho toàn bộ 8 môn phái theo đoàn Trụ/Công"
+              >
+                <Wand2 className="h-3.5 w-3.5 text-amber-400" />
+                <span>Gợi ý tuyệt kĩ</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setUnregisteredOpen(true)}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-100"
+                title="Xem & copy danh sách thành viên Bang Chúng chưa bấm báo danh"
+              >
+                <UserX className="h-3.5 w-3.5 text-amber-400" />
+                <span>Chưa báo danh</span>
+                {unregisteredLoading ? (
+                  <Loader2 className="h-3 w-3 animate-spin text-slate-400" />
+                ) : (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                      unregisteredMembers.length > 0
+                        ? "bg-amber-500/25 text-amber-200"
+                        : "bg-emerald-500/20 text-emerald-300"
+                    }`}
+                  >
+                    {unregisteredMembers.length}
+                  </span>
+                )}
               </button>
 
               <button
@@ -1570,7 +1761,13 @@ export default function FormationBuilder({
               <div className="rounded-xl border border-indigo-500/25 bg-[#121622] px-3.5 py-2.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <div className="font-semibold text-indigo-200">
-                    ✨ Kết quả Auto-Solver ({solverDiagnostics.elapsedMs}ms) — Ưu tiên: Quen đi Đoàn &gt; Nhóm cố định &gt; Điểm ăn ý
+                    ✨ Kết quả Auto-Solver ({solverDiagnostics.elapsedMs}ms)
+                    {solverDiagnostics.rememberedSkillCount > 0 && (
+                      <span className="ml-2 rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[11px] font-medium text-emerald-200">
+                        Nhớ lại {solverDiagnostics.rememberedSkillCount} tuyệt kĩ
+                      </span>
+                    )}{" "}
+                    — Ưu tiên: Quen đi Đoàn/Team &gt; Nhóm cố định &gt; Đồng đội &amp; Tuyệt kĩ quen dùng (tự đặt lại nếu đổi phái)
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <button
@@ -1750,6 +1947,7 @@ export default function FormationBuilder({
 
       <SlotEditPopover
         slot={editingSlot}
+        divisionMode={editingSlotDivisionMode}
         onClose={() => setEditingSlotCoord(null)}
         onUpdateSlot={(coord, patch) => {
           setSlots((prev) =>
@@ -1795,6 +1993,18 @@ export default function FormationBuilder({
         onClose={() => setPreviewOpen(false)}
       />
 
+      <UnregisteredMembersModal
+        isOpen={unregisteredOpen}
+        eventTitle={data.event.title}
+        members={unregisteredMembers}
+        loading={unregisteredLoading}
+        warning={unregisteredWarning}
+        error={unregisteredError}
+        onRefresh={() => void fetchUnregisteredMembers()}
+        onClose={() => setUnregisteredOpen(false)}
+        onCopied={(msg) => showToast(msg, "info")}
+      />
+
       {/* Off-screen PNG Export Canvas (wrapper tách riêng để html-to-image không clone position:fixed) */}
       {previewOpen && (
         <div
@@ -1803,7 +2013,7 @@ export default function FormationBuilder({
             position: "fixed",
             left: -10000,
             top: 0,
-            width: EXPORT_CANVAS_WIDTH,
+            width: exportCanvasWidth,
             pointerEvents: "none",
             zIndex: -1,
           }}

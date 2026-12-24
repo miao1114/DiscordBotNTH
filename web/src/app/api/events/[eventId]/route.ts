@@ -182,7 +182,9 @@ export async function GET(
   for (const chunk of chunkArray(histFormationIds, QUERY_CHUNK)) {
     const { data: hSlotRows } = await supabase
       .from("formation_slots")
-      .select("formation_id, division_index, division_key, team_index, slot_index, discord_id")
+      .select(
+        "formation_id, division_index, division_key, team_index, slot_index, discord_id, sect_code, assigned_skill"
+      )
       .in("formation_id", chunk)
       .gte("team_index", 1)
       .not("discord_id", "is", null);

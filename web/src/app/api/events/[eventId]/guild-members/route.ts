@@ -49,13 +49,16 @@ function buildDiscordAvatarUrl(
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ eventId: string }> }
 ) {
   const session = await getSessionFromCookies();
   if (!session) {
     return NextResponse.json({ error: "Chưa đăng nhập." }, { status: 401 });
   }
+
+  const mode = req.nextUrl.searchParams.get("mode");
+  const isUnregisteredMode = mode === "unregistered";
 
   const { eventId } = await context.params;
   if (!eventId) {
@@ -96,10 +99,12 @@ export async function GET(
 
   const joinedIds = new Set<string>();
   const declinedIds = new Set<string>();
+  const allSignedUpIds = new Set<string>();
   for (const row of (signupsRes.data ?? []) as Array<{
     discord_id: string;
     status: string;
   }>) {
+    allSignedUpIds.add(row.discord_id);
     if (row.status === "JOIN") {
       joinedIds.add(row.discord_id);
     } else if (row.status === "DECLINE") {
@@ -125,9 +130,12 @@ export async function GET(
 
   const buildFallbackFromProfiles = (warning: string) => {
     const fallbackMembers: GuildMemberCandidateDto[] = profiles
-      .filter(
-        (p) => !isManualTextDiscordId(p.discord_id) && !joinedIds.has(p.discord_id)
-      )
+      .filter((p) => {
+        if (isManualTextDiscordId(p.discord_id)) return false;
+        return isUnregisteredMode
+          ? !allSignedUpIds.has(p.discord_id)
+          : !joinedIds.has(p.discord_id);
+      })
       .map((p) => ({
         discordId: p.discord_id,
         username: p.ingame_name,
@@ -213,7 +221,11 @@ export async function GET(
     if (!user || user.bot) continue;
     if (seenIds.has(user.id)) continue;
     if (!Array.isArray(m.roles) || !m.roles.includes(bcRoleId)) continue;
-    if (joinedIds.has(user.id)) continue;
+    if (isUnregisteredMode) {
+      if (allSignedUpIds.has(user.id)) continue;
+    } else if (joinedIds.has(user.id)) {
+      continue;
+    }
 
     seenIds.add(user.id);
     const profile = profileById.get(user.id);
