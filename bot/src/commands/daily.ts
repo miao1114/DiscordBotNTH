@@ -149,34 +149,34 @@ function buildDailyReplyPayload(params: {
   }
 
   // Khối 1: Quẻ bói & Chuỗi điểm danh
-  lines.push("**🔮 Quẻ Bói Giang Hồ Hôm Nay**");
   if (checkedInToday) {
-    const label = dailyState.fortune_label ?? fortuneMeta.label;
     const msg = dailyState.fortune_message ?? fortuneMeta.messages[0];
     lines.push(
-      `${fortuneMeta.emoji} **${label}** \`(+${fortunePointsToday} pts)\``,
-      `> *“${msg}”*`
+      `🔮 **Quẻ Hôm Nay** \`+${fortunePointsToday} pts\``,
+      `> ${fortuneMeta.emoji} **${fortuneMeta.shortLabel}:** *${msg}*`
     );
   } else {
-    lines.push("• *Chưa điểm danh hôm nay.*");
+    lines.push("🔮 **Quẻ Hôm Nay**", "> *Chưa điểm danh hôm nay.*");
   }
 
   const streakExtra =
     streakBonusToday > 0 ? ` • Mốc hôm nay: **+${streakBonusToday} pts**` : "";
   lines.push(
     `🔥 **Chuỗi điểm danh:** **${dailyState.current_streak} ngày** *(Kỷ lục: ${dailyState.best_streak})*${streakExtra}`,
-    `${milestone.dotsBar} *(còn **${milestone.daysRemaining} ngày** chạm mốc ${milestone.targetStreak} ngày: **+${milestone.bonusPoints} pts**)*`,
+    `\u00A0\u00A0↳ ${milestone.dotsBar} *(còn **${milestone.daysRemaining} ngày** chạm mốc ${milestone.targetStreak} ngày: **+${milestone.bonusPoints} pts**)*`,
     ""
   );
 
   // Khối 2: Tiến độ Daily hôm nay (3/3 thân thiện người bận)
   const chatBar = renderDailyBar(
     activity.dailyMsgPoints,
-    DAILY_TASK_RULES.CHAT_MAX_POINTS
+    DAILY_TASK_RULES.CHAT_MAX_POINTS,
+    8
   );
   const voiceBar = renderDailyBar(
     activity.dailyVoicePoints,
-    DAILY_TASK_RULES.VOICE_MAX_POINTS
+    DAILY_TASK_RULES.VOICE_MAX_POINTS,
+    8
   );
 
   const quizStatusLine = quizDoneToday
@@ -191,10 +191,10 @@ function buildDailyReplyPayload(params: {
 
   lines.push(
     `**📋 Tiến Độ Hôm Nay (${summary.completedCount}/3)**`,
-    `• 💬 **Chat:** \`${chatBar}\` **${activity.dailyMsgPoints} / ${DAILY_TASK_RULES.CHAT_MAX_POINTS} pts** — ${buildChatStatusText(activity.dailyMsgPoints)}`,
-    `• 🎙️ **Voice:** \`${voiceBar}\` **${activity.dailyVoicePoints} / ${DAILY_TASK_RULES.VOICE_MAX_POINTS} pts** — ${buildVoiceStatusText(activity.dailyVoicePoints)}`,
-    `• 🧠 **Đố vui NTH:** ${quizStatusLine}`,
-    `• 🎁 **Thưởng 3/3:** ${allClearLine}`,
+    `💬 **Chat:** ${chatBar} **${activity.dailyMsgPoints} / ${DAILY_TASK_RULES.CHAT_MAX_POINTS} pts** — ${buildChatStatusText(activity.dailyMsgPoints)}`,
+    `🎙️ **Voice:** ${voiceBar} **${activity.dailyVoicePoints} / ${DAILY_TASK_RULES.VOICE_MAX_POINTS} pts** — ${buildVoiceStatusText(activity.dailyVoicePoints)}`,
+    `🧠 **Đố vui NTH:** ${quizStatusLine}`,
+    `🎁 **Thưởng 3/3:** ${allClearLine}`,
     ""
   );
 
@@ -209,10 +209,7 @@ function buildDailyReplyPayload(params: {
     todayQuestion.options.forEach((opt, idx) => {
       lines.push(`> **${QUIZ_OPTION_LABELS[idx]}.** ${opt}`);
     });
-    lines.push(
-      "*💡 Câu hỏi hôm nay giống nhau cho cả bang — bí quá cứ hỏi anh em trong chat nhé!*",
-      ""
-    );
+    lines.push("");
 
     const row = new ActionRowBuilder<ButtonBuilder>();
     todayQuestion.options.forEach((_, idx) => {
@@ -237,7 +234,7 @@ function buildDailyReplyPayload(params: {
       );
     } else {
       lines.push(
-        `• 📌 *Câu đố hôm nay:* Đáp án đúng **${correctLabel}. ${correctOption}**`,
+        `📌 *Câu đố hôm nay:* Đáp án đúng **${correctLabel}. ${correctOption}**`,
         ""
       );
     }
@@ -254,7 +251,7 @@ function buildDailyReplyPayload(params: {
     .setColor(fortuneMeta.color)
     .setDescription(lines.join("\n").slice(0, 4096))
     .setFooter({
-      text: `Tổng điểm Daily hôm nay: ${totalDailyPoints.toLocaleString("vi-VN")} pts • Mùa ${activity.seasonLabel}`,
+      text: `Daily hôm nay: ${totalDailyPoints.toLocaleString("vi-VN")} pts • Mùa ${activity.seasonLabel}`,
     })
     .setTimestamp();
 

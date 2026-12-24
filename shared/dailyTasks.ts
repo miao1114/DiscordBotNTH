@@ -11,6 +11,7 @@ export interface FortuneMeta {
   tier: FortuneTier;
   emoji: string;
   label: string;
+  shortLabel: string;
   weight: number;
   points: number;
   color: number;
@@ -41,6 +42,7 @@ export const FORTUNE_TIERS: readonly FortuneMeta[] = [
     tier: "DAI_CAT",
     emoji: "🌟",
     label: "Thượng Thượng Quẻ (Đại Cát)",
+    shortLabel: "Đại Cát",
     weight: 10,
     points: 35,
     color: 0xf59e0b,
@@ -57,6 +59,7 @@ export const FORTUNE_TIERS: readonly FortuneMeta[] = [
     tier: "CAT",
     emoji: "✨",
     label: "Thượng Quẻ (Cát)",
+    shortLabel: "Cát",
     weight: 25,
     points: 25,
     color: 0x10b981,
@@ -74,6 +77,7 @@ export const FORTUNE_TIERS: readonly FortuneMeta[] = [
     tier: "TIEU_CAT",
     emoji: "🎋",
     label: "Trung Quẻ (Tiểu Cát)",
+    shortLabel: "Tiểu Cát",
     weight: 35,
     points: 20,
     color: 0x3b82f6,
@@ -91,6 +95,7 @@ export const FORTUNE_TIERS: readonly FortuneMeta[] = [
     tier: "BINH_AN",
     emoji: "🍃",
     label: "Bình An Quẻ (Bình)",
+    shortLabel: "Bình An",
     weight: 20,
     points: 15,
     color: 0x8b5cf6,
@@ -107,6 +112,7 @@ export const FORTUNE_TIERS: readonly FortuneMeta[] = [
     tier: "THU_THACH",
     emoji: "🌪️",
     label: "Quẻ Thử Thách (Tiểu Hung)",
+    shortLabel: "Tiểu Hung",
     weight: 10,
     points: 15,
     color: 0xf97316,
