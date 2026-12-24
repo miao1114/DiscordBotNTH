@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="330" viewBox="0 0 640 330" font-family="Segoe UI, Arial, sans-serif" font-size="16">
+  <rect width="640" height="330" rx="12" fill="#1f2430"/>
+  <text x="24" y="34" fill="#8b93a7" font-size="13">Hình minh họa (không phải ảnh chụp thật)</text>
+
+  <text x="24" y="70" fill="#7aa2f7" font-weight="bold">Thành viên A</text>
+  <text x="24" y="94" fill="#e6e9f0">/meme them  cau: gà quá  anh: ga.png</text>
+  <text x="24" y="118" fill="#9ece6a">Bot (chỉ A thấy): ✅ Đã lưu. Chat "gà quá" để gọi ảnh.</text>
+
+  <text x="24" y="162" fill="#f7768e" font-weight="bold">Thành viên B</text>
+  <text x="24" y="186" fill="#e6e9f0">gà quá</text>
+
+  <text x="24" y="222" fill="#e0af68" font-weight="bold">Bot</text>
+  <rect x="24" y="234" width="150" height="76" rx="8" fill="#2d3446" stroke="#e0af68"/>
+  <text x="99" y="272" fill="#e6e9f0" font-size="30" text-anchor="middle">🐔</text>
+  <text x="99" y="298" fill="#8b93a7" font-size="13" text-anchor="middle">ga.png</text>
+</svg>

@@ -52,6 +52,7 @@ DiscordBotNTH-Base/
 1. Vào [Discord Developer Portal](https://discord.com/developers/applications) → bấm **New Application** → đặt tên bot (VD: `NTH Bang Chien Bot`).
 2. Vào mục **Bot**:
    - Bấm **Reset Token** và copy lưu lại để điền vào `DISCORD_TOKEN`.
+   - Bật **Message Content Intent** (bắt buộc cho `/meme`; chưa bật thì bot không đăng nhập được).
    - Bật **Server Members Intent** (nếu sau này cần quét thành viên có role để nhắc báo danh).
 3. Vào mục **Emojis** (Application Emojis):
    - Tải lên 8 file trong thư mục `assets/discord-emojis/`.
