@@ -8,7 +8,13 @@ import {
   EmbedBuilder,
   SlashCommandBuilder,
 } from "discord.js";
-import { getRankEmoji } from "../config/guildRanks";
+import {
+  GUILD_RANK_BY_TIER,
+  GuildRankTier,
+  calculateBaseRankTier,
+  getGuildRankMeta,
+  getRankEmoji,
+} from "../config/guildRanks";
 import { supabase } from "../config/supabase";
 import { EMBED_COLORS, sanitizeDisplayName } from "../utils/embedBuilders";
 
@@ -68,18 +74,37 @@ function pushLinesAsFields(
   });
 }
 
+function getEffectiveDisplayTier(row: RankScoreLite): GuildRankTier {
+  const base = calculateBaseRankTier(row.season_points);
+  if (base < 7) return base;
+  return Math.min(10, Math.max(7, Math.floor(row.current_rank_tier || 7))) as GuildRankTier;
+}
+
+function formatTierSectionTitle(tier: GuildRankTier): string {
+  const emoji = getRankEmoji(tier);
+  if (tier === 10) return `${emoji} Độc Cô Cầu Bại (Top 1 – 5)`;
+  if (tier === 9) return `${emoji} Thiên Hạ Vô Song (Top 6 – 15)`;
+  if (tier === 8) return `${emoji} Cái Thế Tuyệt Luân (Top 16 – 30)`;
+  if (tier === 7) {
+    return `${emoji} Truyền Thuyết (≥ ${GUILD_RANK_BY_TIER[7].minPoints.toLocaleString("vi-VN")} pts)`;
+  }
+  const meta = getGuildRankMeta(tier);
+  return `${emoji} ${meta.name} (${meta.minPoints.toLocaleString("vi-VN")} – ${(meta.maxPoints ?? 0).toLocaleString("vi-VN")} pts)`;
+}
+
 function formatRankLine(
   row: RankScoreLite,
   rank: number,
+  displayTier: GuildRankTier,
   profileMap: Map<string, string>
 ): string {
   const rawName = profileMap.get(row.discord_id);
   const name = rawName ? sanitizeDisplayName(rawName) : `<@${row.discord_id}>`;
   const pts = Math.max(0, row.season_points).toLocaleString("vi-VN");
-  return `${getRankBadge(rank)} ${getRankEmoji(row.current_rank_tier)} **${name}** — **${pts} pts**`;
+  return `${getRankBadge(rank)} ${getRankEmoji(displayTier)} **${name}** — **${pts} pts**`;
 }
 
-function buildPaginationRow(activePage: 1 | 2): ActionRowBuilder<ButtonBuilder> {
+function buildPaginationRow(activePage: 1 | 2, hasPage2: boolean): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${PAGE_BTN_PREFIX}1`)
@@ -88,9 +113,9 @@ function buildPaginationRow(activePage: 1 | 2): ActionRowBuilder<ButtonBuilder> 
       .setDisabled(activePage === 1),
     new ButtonBuilder()
       .setCustomId(`${PAGE_BTN_PREFIX}2`)
-      .setLabel("Top 16 – 30 (Cái Thế)")
+      .setLabel("Top 16 – 30")
       .setStyle(activePage === 2 ? ButtonStyle.Primary : ButtonStyle.Secondary)
-      .setDisabled(activePage === 2)
+      .setDisabled(activePage === 2 || !hasPage2)
   );
 }
 
@@ -156,32 +181,38 @@ async function buildToprankReply(guildId: string, page: 1 | 2) {
   }
 
   const fields: APIEmbedField[] = [];
+  const startIndex = page === 1 ? 0 : 15;
+  const pageRows = rows.slice(startIndex, startIndex + 15);
+  const hasPage2 = rows.length > 15;
+  const tier7Min = GUILD_RANK_BY_TIER[7].minPoints;
+  const hasTopTierHolder = rows.some((r) => r.season_points >= tier7Min);
 
-  if (page === 1) {
-    const top1To5 = rows.slice(0, 5);
-    const top6To15 = rows.slice(5, 15);
-
-    const lines1To5 = top1To5.map((row, idx) => formatRankLine(row, idx + 1, profileMap));
-    pushLinesAsFields(
-      fields,
-      `${getRankEmoji(10)} Độc Cô Cầu Bại (Top 1 – 5)`,
-      lines1To5.length > 0 ? lines1To5 : ["*Chưa có thành viên*"]
-    );
-
-    const lines6To15 = top6To15.map((row, idx) => formatRankLine(row, idx + 6, profileMap));
-    pushLinesAsFields(
-      fields,
-      `${getRankEmoji(9)} Thiên Hạ Vô Song (Top 6 – 15)`,
-      lines6To15.length > 0 ? lines6To15 : ["*Chưa có thành viên*"]
-    );
+  if (pageRows.length === 0) {
+    fields.push({
+      name: "Top 16 – 30",
+      value: "*Chưa có thành viên trong nhóm Top 16 – 30.*",
+      inline: false,
+    });
   } else {
-    const top16To30 = rows.slice(15, 30);
-    const lines16To30 = top16To30.map((row, idx) => formatRankLine(row, idx + 16, profileMap));
-    pushLinesAsFields(
-      fields,
-      `${getRankEmoji(8)} Cái Thế Tuyệt Luân (Top 16 – 30)`,
-      lines16To30.length > 0 ? lines16To30 : ["*Chưa có thành viên trong nhóm Top 16 – 30.*"]
-    );
+    const groupedByTier = new Map<GuildRankTier, string[]>();
+    for (let i = 0; i < pageRows.length; i += 1) {
+      const row = pageRows[i];
+      const rank = startIndex + i + 1;
+      const displayTier = getEffectiveDisplayTier(row);
+      const line = formatRankLine(row, rank, displayTier, profileMap);
+      const bucket = groupedByTier.get(displayTier);
+      if (bucket) {
+        bucket.push(line);
+      } else {
+        groupedByTier.set(displayTier, [line]);
+      }
+    }
+
+    for (let tier = 10; tier >= 1; tier -= 1) {
+      const lines = groupedByTier.get(tier as GuildRankTier);
+      if (!lines || lines.length === 0) continue;
+      pushLinesAsFields(fields, formatTierSectionTitle(tier as GuildRankTier), lines);
+    }
   }
 
   const embed = new EmbedBuilder()
@@ -191,9 +222,15 @@ async function buildToprankReply(guildId: string, page: 1 | 2) {
     .setFooter({ text: footerText })
     .setTimestamp();
 
+  if (!hasTopTierHolder) {
+    embed.setDescription(
+      `*Đạt mốc **${tier7Min.toLocaleString("vi-VN")} pts** để mở khóa Top 30: Cái Thế Tuyệt Luân / Thiên Hạ Vô Song / Độc Cô Cầu Bại.*`
+    );
+  }
+
   return {
     embeds: [embed],
-    components: [buildPaginationRow(page)],
+    components: [buildPaginationRow(page, hasPage2)],
   };
 }
 
