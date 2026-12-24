@@ -75,3 +75,34 @@ export function isKpiAdminOrLeader(
   }
   return false;
 }
+
+/**
+ * Kiểm tra thành viên có Role Bang Chúng (`bc_role_id`) hoặc là Admin/Leader hay không.
+ * Fail-closed: nếu chưa cấu hình `bc_role_id` thì chỉ Admin/Leader qua được.
+ * Chỉ ĐỌC role/permission, tuyệt đối không thêm/xóa role.
+ */
+export function isGuildMemberOrLeader(
+  member: GuildMember | APIInteractionGuildMember | null,
+  guildConfig: GuildConfig | null
+): boolean {
+  if (!member) return false;
+  if (isKpiAdminOrLeader(member, guildConfig)) return true;
+
+  const bcRoleId = guildConfig?.bc_role_id;
+  if (!bcRoleId) return false;
+
+  if (member instanceof GuildMember) {
+    return member.roles.cache.has(bcRoleId);
+  }
+  return member.roles.includes(bcRoleId);
+}
+
+export function buildGuildMemberOnlyMessage(
+  guildConfig: GuildConfig | null,
+  actionText: string
+): string {
+  if (guildConfig?.bc_role_id) {
+    return `⛔ Chỉ thành viên có role <@&${guildConfig.bc_role_id}> (hoặc Admin/Leader) mới được phép ${actionText}.`;
+  }
+  return `⚠️ Server chưa cấu hình Role Bang Chúng (\`role_bang_chien\`). Vui lòng báo Admin/Leader chạy \`/setup-bang role_bang_chien:...\` trước khi ${actionText}.`;
+}

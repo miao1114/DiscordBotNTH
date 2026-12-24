@@ -17,7 +17,11 @@ import {
 } from "../services/rankPointsService";
 import { PvpKpiRecord } from "../types/db";
 import { sanitizeDisplayName } from "../utils/embedBuilders";
-import { isKpiAdminOrLeader } from "../utils/permissions";
+import {
+  buildGuildMemberOnlyMessage,
+  isGuildMemberOrLeader,
+  isKpiAdminOrLeader,
+} from "../utils/permissions";
 import { toFiniteNumber } from "../utils/pvpTitles";
 
 const MAX_KPI_SCORE = 7000;
@@ -122,6 +126,16 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
   if (!interaction.guildId) return;
 
   const guildId = interaction.guildId;
+  const guildConfig = await getGuildConfig(guildId);
+  const member = interaction.member as Parameters<typeof isGuildMemberOrLeader>[0];
+  if (!isGuildMemberOrLeader(member, guildConfig)) {
+    await interaction.editReply({
+      content: buildGuildMemberOnlyMessage(guildConfig, "nộp KPI PvP"),
+      allowedMentions: { parse: [] },
+    });
+    return;
+  }
+
   const userKey = getUserCooldownKey(guildId, interaction.user.id);
   const score = interaction.options.getInteger("diem", true);
   const attachment = interaction.options.getAttachment("hinh_anh", true);
