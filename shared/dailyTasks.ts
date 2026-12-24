@@ -27,6 +27,8 @@ export interface RolledFortune {
   message: string;
 }
 
+export const DAILY_RESET_HOUR_VN = 5;
+
 export const DAILY_TASK_RULES = {
   CHAT_TASK_TARGET_POINTS: 50,
   CHAT_MAX_POINTS: RANK_POINT_RULES.DAILY_MSG_CAP,
@@ -340,12 +342,17 @@ export function renderDailyBar(current: number, max: number, length = 10): strin
 }
 
 /**
- * Tính Unix timestamp (giây) của 00:00 ngày kế tiếp theo giờ Việt Nam (UTC+7),
+ * Tính Unix timestamp (giây) của mốc reset Daily kế tiếp (05:00 sáng theo giờ Việt Nam UTC+7),
  * độc lập với múi giờ hệ thống của server.
+ * VD: `todayStr = "2026-12-24"` -> trả về Unix của `2026-12-25 05:00:00+07:00`.
  */
-export function getNextVnMidnightUnix(todayStr: string): number {
+export function getNextDailyResetUnix(
+  todayStr: string,
+  resetHour: number = DAILY_RESET_HOUR_VN
+): number {
   const [y, m, d] = todayStr.split("-").map(Number);
   const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-  const nextMidnightUtcMs = Date.UTC(y, m - 1, d + 1, 0, 0, 0, 0) - VN_OFFSET_MS;
-  return Math.floor(nextMidnightUtcMs / 1000);
+  const nextResetUtcMs =
+    Date.UTC(y, m - 1, d + 1, resetHour, 0, 0, 0) - VN_OFFSET_MS;
+  return Math.floor(nextResetUtcMs / 1000);
 }

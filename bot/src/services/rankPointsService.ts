@@ -13,7 +13,7 @@ import { env } from "../config/env";
 import { SECTS } from "../config/sects";
 import { supabase } from "../config/supabase";
 import { EventType, MemberRankScoreRecord } from "../types/db";
-import { getDateStringInTimeZone, getIsoWeekKeyInTimeZone } from "../utils/datetime";
+import { getDailyResetDateString, getIsoWeekKeyInTimeZone } from "../utils/datetime";
 import {
   PvpKpiTitleRecord,
   PvpMemberProfileLite,
@@ -179,7 +179,7 @@ async function addPointsToMemberScoreInternal(params: {
   return enqueueUserRankUpdate(params.guildId, params.discordId, async () => {
     const now = params.now ?? new Date();
     const nowIso = now.toISOString();
-    const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+    const todayStr = getDailyResetDateString(now, env.TIMEZONE);
     const key = makeUserKey(params.guildId, params.discordId);
 
     const { data: existingData, error: fetchErr } = await supabase
@@ -306,7 +306,7 @@ async function adjustMemberRankPoints(params: {
   return enqueueUserRankUpdate(params.guildId, params.discordId, async () => {
     const now = params.now ?? new Date();
     const nowIso = now.toISOString();
-    const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+    const todayStr = getDailyResetDateString(now, env.TIMEZONE);
 
     const { data: existingData, error: fetchErr } = await supabase
       .from("member_rank_scores")
@@ -393,7 +393,7 @@ export async function awardMessageActivityPoints(
 ): Promise<number> {
   const key = makeUserKey(guildId, discordId);
   const nowMs = now.getTime();
-  const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+  const todayStr = getDailyResetDateString(now, env.TIMEZONE);
 
   if (msgCapReachedDateByKey.get(key) === todayStr) return 0;
 
@@ -442,7 +442,7 @@ export async function awardVoiceActivityPoints(
   now: Date = new Date()
 ): Promise<number> {
   const key = makeUserKey(guildId, discordId);
-  const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+  const todayStr = getDailyResetDateString(now, env.TIMEZONE);
 
   if (voiceCapReachedDateByKey.get(key) === todayStr) return 0;
 
@@ -1108,7 +1108,7 @@ export async function getMemberTodayActivityPoints(
   now: Date = new Date()
 ): Promise<MemberTodayActivityPoints> {
   const seasonLabel = await getGuildRankSeasonLabel(guildId);
-  const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+  const todayStr = getDailyResetDateString(now, env.TIMEZONE);
 
   const { data, error } = await supabase
     .from("member_rank_scores")

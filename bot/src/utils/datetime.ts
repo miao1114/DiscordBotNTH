@@ -1,3 +1,5 @@
+import { DAILY_RESET_HOUR_VN } from "../../../shared/dailyTasks";
+
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 export type ParseVnDateTimeResult =
@@ -217,6 +219,19 @@ export function getDateStringInTimeZone(
     month: "2-digit",
     day: "2-digit",
   }).format(date);
+}
+
+/**
+ * Trả về ngày game `YYYY-MM-DD` theo mốc reset Daily của game (mặc định 05:00 sáng `Asia/Ho_Chi_Minh`).
+ * Từ 00:00:00 đến 04:59:59 giờ VN vẫn tính là ngày game hôm trước; từ 05:00:00 trở đi sang ngày mới.
+ */
+export function getDailyResetDateString(
+  date: Date = new Date(),
+  timeZone: string = "Asia/Ho_Chi_Minh",
+  resetHour: number = DAILY_RESET_HOUR_VN
+): string {
+  const shifted = new Date(date.getTime() - resetHour * 60 * 60 * 1000);
+  return getDateStringInTimeZone(shifted, timeZone);
 }
 
 /**

@@ -963,6 +963,12 @@ export const QUIZ_OPTION_LABELS: readonly ["A", "B", "C", "D"] = ["A", "B", "C",
 export const QUIZ_OPTION_EMOJIS: readonly ["🇦", "🇧", "🇨", "🇩"] = ["🇦", "🇧", "🇨", "🇩"];
 
 /**
+ * Ngày bắt đầu chuyển sang mốc reset 05:00 sáng và bỏ qua câu hỏi đã hỏi lúc 00:00 ngày 25/12/2026.
+ * Vì gcd(37, 100) = 1, tăng offset từ 13 -> 14 vẫn đảm bảo 100 ngày liên tiếp không lặp câu nào.
+ */
+export const DAILY_QUIZ_SKIP_DATE_2026_12_25 = "2026-12-25";
+
+/**
  * Chọn câu hỏi Đố vui cố định theo ngày (`YYYY-MM-DD`).
  * Mọi người chơi trong cùng 1 ngày nhận CÙNG 1 câu hỏi để có thể hỏi anh em hỗ trợ.
  * Dùng bước nhảy nguyên tố 37 (gcd(37, 100) = 1) để 100 ngày liên tiếp không lặp câu nào
@@ -972,7 +978,8 @@ export function getDailyQuizQuestionForDate(dateStr: string): NthQuizQuestion {
   const [y, m, d] = dateStr.split("-").map(Number);
   const dayIndex = Math.floor(Date.UTC(y, m - 1, d) / 86_400_000);
   const len = NTH_QUIZ_BANK.length;
-  const idx = (((dayIndex * 37 + 13) % len) + len) % len;
+  const offset = dateStr >= DAILY_QUIZ_SKIP_DATE_2026_12_25 ? 14 : 13;
+  const idx = (((dayIndex * 37 + offset) % len) + len) % len;
   return NTH_QUIZ_BANK[idx];
 }
 
