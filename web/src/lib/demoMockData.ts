@@ -55,9 +55,20 @@ export function createDemoBuilderPayload(): EventBuilderPayload {
       const isGuest = GUEST_INDICES.has(idx);
       const signedAt = new Date(now - (65 - idx) * 60_000).toISOString();
 
+      const slug = ingameName
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/Đ/g, "D")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_|_$/g, "");
+
       signups.push({
         id: `demo-signup-${idx}`,
         discord_id: discordId,
+        discord_username: `${slug}_${idx + 1}`,
+        discord_display_name: ingameName,
         ingame_name: ingameName,
         sect_code: bucket.sect,
         status: "JOIN",

@@ -25,6 +25,8 @@ export interface GuildSafeDto {
 export interface EventSignupDto {
   id: string;
   discord_id: string;
+  discord_username?: string | null;
+  discord_display_name?: string | null;
   ingame_name: string;
   sect_code: SectCode;
   status: "JOIN" | "RESERVE" | "DECLINE";
@@ -136,6 +138,8 @@ export interface EventBuilderPayload {
 
 export interface PoolPlayerView {
   discordId: string;
+  discordUsername?: string | null;
+  discordDisplayName?: string | null;
   ingameName: string;
   sectCode: SectCode;
   isGuest: boolean;

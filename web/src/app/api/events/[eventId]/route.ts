@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isManualTextDiscordId } from "@shared/constants";
 import { parseLayoutConfig } from "@shared/divisionConfig";
 import { COUNTABLE_EVENT_STATUSES, EventStatus } from "@shared/rosterPriority";
-import { verifyLeaderAccessForGuild } from "@/lib/discordAuth";
+import {
+  fetchGuildMemberIdentities,
+  verifyLeaderAccessForGuild,
+} from "@/lib/discordAuth";
 import { getSessionFromCookies } from "@/lib/session";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -59,6 +63,7 @@ export async function GET(
     histEventsRes,
     staticGroupsRes,
     activeRecRes,
+    discordIdentities,
   ] = await Promise.all([
     supabase
       .from("event_signups")
@@ -106,6 +111,7 @@ export async function GET(
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    fetchGuildMemberIdentities(guildId),
   ]);
 
   let slots: unknown[] = [];
@@ -264,6 +270,23 @@ export async function GET(
     ? parseLayoutConfig(preferredTpl.layout_config)
     : null;
 
+  const enrichedSignups = (signupsRes.data ?? []).map((row) => {
+    const discordId = String(row.discord_id ?? "");
+    if (isManualTextDiscordId(discordId)) {
+      return {
+        ...row,
+        discord_username: null,
+        discord_display_name: null,
+      };
+    }
+    const identity = discordIdentities.get(discordId);
+    return {
+      ...row,
+      discord_username: identity?.username ?? null,
+      discord_display_name: identity?.displayName ?? null,
+    };
+  });
+
   return NextResponse.json({
     event,
     guild: {
@@ -274,7 +297,7 @@ export async function GET(
       hasBcRole: Boolean(access.guild.bc_role_id),
       hasLeaderRole: Boolean(access.guild.leader_role_id),
     },
-    signups: signupsRes.data ?? [],
+    signups: enrichedSignups,
     profiles: profilesRes.data ?? [],
     formation: formationRes.data ?? null,
     slots,

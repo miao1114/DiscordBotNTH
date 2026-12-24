@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { ChevronDown, ChevronUp, Loader2, Plus, Search, Shield, Users, X } from "lucide-react";
-import { SECT_LIST, SECTS, SectCode } from "@shared/constants";
+import { SECT_LIST, SECTS, SectCode, isManualTextDiscordId } from "@shared/constants";
 import { FormationDivisionConfig, getDivisionShortLabel } from "@shared/divisionConfig";
 import { PoolPlayerView, TapSelection } from "./types";
 
@@ -55,6 +55,30 @@ function PoolPlayerCard({
     ? `${getDivisionShortLabel(player.topDivision.divisionKey, layout)} (${player.topDivision.count})`
     : null;
 
+  const discordDisplayName = player.discordDisplayName?.trim() || "";
+  const discordUsername = player.discordUsername?.trim() || "";
+  const showBothDiscordNames =
+    Boolean(discordDisplayName) &&
+    Boolean(discordUsername) &&
+    discordDisplayName.toLowerCase() !== discordUsername.toLowerCase();
+
+  const discordTooltipLabel = showBothDiscordNames
+    ? `${discordDisplayName} @${discordUsername}`
+    : discordUsername
+      ? `@${discordUsername}`
+      : discordDisplayName
+        ? discordDisplayName
+        : isManualTextDiscordId(player.discordId)
+          ? "Nhập tay (chưa gắn Discord)"
+          : "Chưa rõ Discord";
+
+  const tooltipParts = [
+    `${player.ingameName} - ${sect.shortName}`,
+    discordTooltipLabel,
+    player.matchesPlayed > 0 ? `${player.matchesPlayed} trận` : null,
+    topDivLabel ? `hay đi ${topDivLabel}` : null,
+  ].filter(Boolean);
+
   return (
     <div
       ref={setNodeRef}
@@ -64,6 +88,7 @@ function PoolPlayerCard({
         e.stopPropagation();
         onSelect();
       }}
+      title={tooltipParts.join(" • ")}
       style={{ borderLeftColor: sect.colorHex, borderLeftWidth: 3 }}
       className={`group flex min-h-[48px] select-none items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition-all duration-150 ${
         isSelected
@@ -83,6 +108,9 @@ function PoolPlayerCard({
           <div className="flex items-center gap-1.5">
             <span className="truncate text-sm font-semibold text-slate-100">
               {player.ingameName}
+            </span>
+            <span className="shrink-0 text-xs font-medium text-slate-400">
+              - {sect.shortName}
             </span>
             {player.isGuest && (
               <span className="shrink-0 rounded-md border border-cyan-500/25 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
@@ -104,10 +132,21 @@ function PoolPlayerCard({
             )}
           </div>
           <div className="truncate text-[11px] text-slate-400">
-            <span>{sect.shortName}</span>
-            {player.matchesPlayed > 0 && <span> • {player.matchesPlayed} trận</span>}
-            {topDivLabel && (
-              <span className="text-indigo-300/90"> • hay đi {topDivLabel}</span>
+            {showBothDiscordNames ? (
+              <>
+                <span className="text-slate-300">{discordDisplayName}</span>{" "}
+                <span>@{discordUsername}</span>
+              </>
+            ) : discordUsername ? (
+              <span>@{discordUsername}</span>
+            ) : discordDisplayName ? (
+              <span className="text-slate-300">{discordDisplayName}</span>
+            ) : isManualTextDiscordId(player.discordId) ? (
+              <span className="italic text-slate-500">
+                Nhập tay (chưa gắn Discord)
+              </span>
+            ) : (
+              <span className="text-slate-500">Chưa rõ Discord</span>
             )}
           </div>
         </div>

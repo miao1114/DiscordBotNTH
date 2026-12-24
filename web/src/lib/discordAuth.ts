@@ -56,6 +56,116 @@ export function getDiscordBotToken(): string | null {
   return token && token.length > 0 ? token : null;
 }
 
+export interface DiscordMemberIdentity {
+  username: string;
+  displayName: string;
+}
+
+const GUILD_MEMBERS_CACHE_TTL_MS = 120_000;
+const MAX_GUILD_MEMBER_PAGES = 3;
+
+const guildMemberIdentitiesCache = new Map<
+  string,
+  { members: Map<string, DiscordMemberIdentity>; expiresAt: number }
+>();
+const guildMemberIdentitiesInflight = new Map<
+  string,
+  Promise<Map<string, DiscordMemberIdentity>>
+>();
+
+interface DiscordGuildMemberIdentityApi {
+  user?: {
+    id: string;
+    username: string;
+    global_name?: string | null;
+    bot?: boolean;
+  };
+  nick?: string | null;
+}
+
+/**
+ * Tải danh sách tên hiển thị + @username Discord của thành viên server (best-effort, cache 2 phút).
+ */
+export async function fetchGuildMemberIdentities(
+  guildId: string
+): Promise<Map<string, DiscordMemberIdentity>> {
+  const botToken = getDiscordBotToken();
+  if (!botToken) {
+    return new Map();
+  }
+
+  const cached = guildMemberIdentitiesCache.get(guildId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.members;
+  }
+
+  const existingInflight = guildMemberIdentitiesInflight.get(guildId);
+  if (existingInflight) {
+    return existingInflight;
+  }
+
+  const loadPromise = (async (): Promise<Map<string, DiscordMemberIdentity>> => {
+    const result = new Map<string, DiscordMemberIdentity>();
+    let after: string | null = null;
+
+    try {
+      for (let page = 0; page < MAX_GUILD_MEMBER_PAGES; page += 1) {
+        const qs = after
+          ? `limit=1000&after=${encodeURIComponent(after)}`
+          : "limit=1000";
+        const res = await fetch(`${DISCORD_API_BASE}/guilds/${guildId}/members?${qs}`, {
+          headers: { Authorization: `Bot ${botToken}` },
+          cache: "no-store",
+          signal: AbortSignal.timeout(8_000),
+        });
+
+        if (!res.ok) {
+          console.warn(
+            `[DiscordAuth] Không thể tải danh sách thành viên guild ${guildId}: HTTP ${res.status}`
+          );
+          return new Map();
+        }
+
+        const batch = (await res.json()) as DiscordGuildMemberIdentityApi[];
+        if (!Array.isArray(batch) || batch.length === 0) break;
+
+        for (const m of batch) {
+          const user = m.user;
+          if (!user || user.bot) continue;
+          const displayName =
+            m.nick?.trim() || user.global_name?.trim() || user.username;
+          result.set(user.id, {
+            username: user.username,
+            displayName,
+          });
+        }
+
+        if (batch.length < 1000) break;
+        const lastId = batch[batch.length - 1]?.user?.id;
+        if (!lastId) break;
+        after = lastId;
+      }
+
+      guildMemberIdentitiesCache.set(guildId, {
+        members: result,
+        expiresAt: Date.now() + GUILD_MEMBERS_CACHE_TTL_MS,
+      });
+      return result;
+    } catch (err) {
+      console.warn(
+        `[DiscordAuth] Lỗi tải danh sách thành viên guild ${guildId}:`,
+        err instanceof Error ? err.message : err
+      );
+      return new Map();
+    }
+  })().finally(() => {
+    guildMemberIdentitiesInflight.delete(guildId);
+  });
+
+  guildMemberIdentitiesInflight.set(guildId, loadPromise);
+  return loadPromise;
+}
+
 async function fetchDiscordGuildMeta(
   guildId: string,
   botToken: string

@@ -357,29 +357,47 @@ export default function FormationBuilder({
       { protectMinSupportRoles }
     );
 
+    const discordIdentityById = new Map<
+      string,
+      { username: string | null; displayName: string | null }
+    >();
+    for (const s of activeSignups) {
+      discordIdentityById.set(s.discord_id, {
+        username: s.discord_username ?? null,
+        displayName: s.discord_display_name ?? null,
+      });
+    }
+
     const toView = (
       entry: (typeof split.mainRoster)[number],
       isMainRoster: boolean,
       isLegacyReserve: boolean
-    ): PoolPlayerView => ({
-      discordId: entry.candidate.discordId,
-      ingameName: entry.candidate.ingameName ?? "Vô danh",
-      sectCode: entry.candidate.sectCode ?? "CUU_LINH",
-      isGuest: Boolean(entry.candidate.isGuest),
-      isManualAdd: manualAddIds.has(entry.candidate.discordId),
-      signedAt: String(entry.candidate.signedAt ?? ""),
-      isLegacyReserve,
-      isMainRoster,
-      isRoleProtected: entry.isRoleProtected,
-      matchesPlayed: entry.matchesPlayed,
-      topDivision: entry.topDivision,
-    });
+    ): PoolPlayerView => {
+      const identity = discordIdentityById.get(entry.candidate.discordId);
+      return {
+        discordId: entry.candidate.discordId,
+        discordUsername: identity?.username ?? null,
+        discordDisplayName: identity?.displayName ?? null,
+        ingameName: entry.candidate.ingameName ?? "Vô danh",
+        sectCode: entry.candidate.sectCode ?? "CUU_LINH",
+        isGuest: Boolean(entry.candidate.isGuest),
+        isManualAdd: manualAddIds.has(entry.candidate.discordId),
+        signedAt: String(entry.candidate.signedAt ?? ""),
+        isLegacyReserve,
+        isMainRoster,
+        isRoleProtected: entry.isRoleProtected,
+        matchesPlayed: entry.matchesPlayed,
+        topDivision: entry.topDivision,
+      };
+    };
 
     const mainPlayers = split.mainRoster.map((e) => toView(e, true, false));
     const reservePlayers = [
       ...split.reserveRoster.map((e) => toView(e, false, false)),
       ...legacyReserveSignups.map((s) => ({
         discordId: s.discord_id,
+        discordUsername: s.discord_username ?? null,
+        discordDisplayName: s.discord_display_name ?? null,
         ingameName: s.ingame_name,
         sectCode: s.sect_code,
         isGuest: s.is_guest,

@@ -226,6 +226,8 @@ export default function ManualAddModal({
       const mockSignup: EventSignupDto = {
         id: `demo-manual-${Date.now()}`,
         discord_id: selectedMember.discordId,
+        discord_username: selectedMember.username,
+        discord_display_name: selectedMember.displayName,
         ingame_name: cleanName,
         sect_code: memberSectCode,
         status: "JOIN",
@@ -264,7 +266,14 @@ export default function ManualAddModal({
         setSubmitError(json.error ?? "Không thể thêm thành viên.");
         return;
       }
-      onAdded(json.signup, targetSlot);
+      onAdded(
+        {
+          ...json.signup,
+          discord_username: selectedMember.username,
+          discord_display_name: selectedMember.displayName,
+        },
+        targetSlot
+      );
       onClose();
     } catch {
       setSubmitError("Lỗi kết nối khi thêm thành viên.");
