@@ -1,14 +1,14 @@
 import { AutocompleteInteraction, ChatInputCommandInteraction, SlashCommandBuilder } from "discord.js";
 import { getGuildConfig } from "../services/eventService";
 import { addMeme, getMemes, MAX_MEMES_PER_GUILD, removeMeme } from "../services/memeService";
-import { normalizeTrigger } from "../utils/memeText";
+import { isCommonPhrase, MIN_TRIGGER_LENGTH, normalizeTrigger } from "../utils/memeText";
 import {
   buildGuildMemberOnlyMessage,
   isGuildMemberOrLeader,
   isKpiAdminOrLeader,
 } from "../utils/permissions";
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 export const memeCommand = new SlashCommandBuilder()
@@ -22,12 +22,12 @@ export const memeCommand = new SlashCommandBuilder()
         opt
           .setName("cau")
           .setDescription("Câu nhắc để gọi ảnh")
-          .setMinLength(2)
+          .setMinLength(MIN_TRIGGER_LENGTH)
           .setMaxLength(100)
           .setRequired(true)
       )
       .addAttachmentOption((opt) =>
-        opt.setName("anh").setDescription("png, jpg, gif, webp (tối đa 5 MB)").setRequired(true)
+        opt.setName("anh").setDescription("png, jpg, gif, webp (tối đa 2 MB)").setRequired(true)
       )
   )
   .addSubcommand((sub) =>
@@ -108,15 +108,19 @@ export async function handleMemeCommand(interaction: ChatInputCommandInteraction
     return;
   }
 
-  if (trigger.length < 2) {
-    await interaction.editReply("❌ Câu nhắc cần ít nhất 2 ký tự.");
+  if (trigger.length < MIN_TRIGGER_LENGTH) {
+    await interaction.editReply(`❌ Câu nhắc cần ít nhất ${MIN_TRIGGER_LENGTH} ký tự.`);
+    return;
+  }
+  if (isCommonPhrase(trigger)) {
+    await interaction.editReply("❌ Câu này hay xuất hiện khi chat thường, hãy chọn câu khác.");
     return;
   }
 
   const image = interaction.options.getAttachment("anh", true);
   const contentType = image.contentType?.split(";")[0].trim().toLowerCase() ?? "";
   if (!IMAGE_TYPES.includes(contentType) || image.size > MAX_IMAGE_BYTES) {
-    await interaction.editReply("❌ Chỉ nhận ảnh png, jpg, gif, webp tối đa 5 MB.");
+    await interaction.editReply("❌ Chỉ nhận ảnh png, jpg, gif, webp tối đa 2 MB.");
     return;
   }
 
@@ -139,7 +143,7 @@ export async function handleMemeCommand(interaction: ChatInputCommandInteraction
     content: {
       ok: `✅ Đã lưu. Chat "${trigger}" để gọi ảnh.`,
       duplicate: "⚠️ Câu này đã có meme. Xoá bằng `/meme xoa` rồi thêm lại.",
-      full: `⚠️ Server đã đủ ${MAX_MEMES_PER_GUILD} meme. Xoá bớt bằng \`/meme xoa\`.`,
+      full: `⚠️ Kho meme đã đầy (tối đa ${MAX_MEMES_PER_GUILD} meme hoặc 50 MB). Xoá bớt bằng \`/meme xoa\`.`,
       error: "❌ Không lưu được meme, thử lại sau.",
     }[result],
     allowedMentions: { parse: [] },
