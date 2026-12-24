@@ -38,7 +38,7 @@ export const GUILD_RANKS: readonly GuildRankMeta[] = [
     tier: 1,
     name: "Thanh Đồng",
     minPoints: 0,
-    maxPoints: 299,
+    maxPoints: 599,
     topMin: null,
     topMax: null,
     maxHolders: null,
@@ -50,8 +50,8 @@ export const GUILD_RANKS: readonly GuildRankMeta[] = [
   {
     tier: 2,
     name: "Bạch Ngân",
-    minPoints: 300,
-    maxPoints: 799,
+    minPoints: 600,
+    maxPoints: 1599,
     topMin: null,
     topMax: null,
     maxHolders: null,
@@ -63,8 +63,8 @@ export const GUILD_RANKS: readonly GuildRankMeta[] = [
   {
     tier: 3,
     name: "Hoàng Kim",
-    minPoints: 800,
-    maxPoints: 1399,
+    minPoints: 1600,
+    maxPoints: 2799,
     topMin: null,
     topMax: null,
     maxHolders: null,
@@ -76,8 +76,8 @@ export const GUILD_RANKS: readonly GuildRankMeta[] = [
   {
     tier: 4,
     name: "Quỳnh Ngọc",
-    minPoints: 1400,
-    maxPoints: 2099,
+    minPoints: 2800,
+    maxPoints: 4199,
     topMin: null,
     topMax: null,
     maxHolders: null,
@@ -89,8 +89,8 @@ export const GUILD_RANKS: readonly GuildRankMeta[] = [
   {
     tier: 5,
     name: "Lưu Ly",
-    minPoints: 2100,
-    maxPoints: 2999,
+    minPoints: 4200,
+    maxPoints: 5999,
     topMin: null,
     topMax: null,
     maxHolders: null,
@@ -102,8 +102,8 @@ export const GUILD_RANKS: readonly GuildRankMeta[] = [
   {
     tier: 6,
     name: "Tông Sư",
-    minPoints: 3000,
-    maxPoints: 3999,
+    minPoints: 6000,
+    maxPoints: 7999,
     topMin: null,
     topMax: null,
     maxHolders: null,
@@ -115,7 +115,7 @@ export const GUILD_RANKS: readonly GuildRankMeta[] = [
   {
     tier: 7,
     name: "Truyền Thuyết",
-    minPoints: 4000,
+    minPoints: 8000,
     maxPoints: null,
     topMin: null,
     topMax: null,
@@ -128,7 +128,7 @@ export const GUILD_RANKS: readonly GuildRankMeta[] = [
   {
     tier: 8,
     name: "Cái Thế Tuyệt Luân",
-    minPoints: 4000,
+    minPoints: 8000,
     maxPoints: null,
     topMin: 16,
     topMax: 30,
@@ -141,7 +141,7 @@ export const GUILD_RANKS: readonly GuildRankMeta[] = [
   {
     tier: 9,
     name: "Thiên Hạ Vô Song",
-    minPoints: 4000,
+    minPoints: 8000,
     maxPoints: null,
     topMin: 6,
     topMax: 15,
@@ -154,7 +154,7 @@ export const GUILD_RANKS: readonly GuildRankMeta[] = [
   {
     tier: 10,
     name: "Độc Cô Cầu Bại",
-    minPoints: 4000,
+    minPoints: 8000,
     maxPoints: null,
     topMin: 1,
     topMax: 5,
@@ -182,24 +182,24 @@ export const GUILD_RANK_BY_TIER: Record<GuildRankTier, GuildRankMeta> = {
 export const RANK_POINT_RULES = {
   MSG_POINTS_PER_VALID: 5,
   MSG_COOLDOWN_MS: 60_000,
-  DAILY_MSG_CAP: 50,
+  DAILY_MSG_CAP: 100,
   VOICE_POINTS_PER_TICK: 2,
   VOICE_TICK_INTERVAL_MS: 60_000,
   VOICE_MIN_ELIGIBLE_MS: 45_000,
-  DAILY_VOICE_CAP: 80,
-  BANG_CHIEN_POINTS: 200,
-  SCRIM_POINTS: 100,
+  DAILY_VOICE_CAP: 240,
+  BANG_CHIEN_POINTS: 600,
+  SCRIM_POINTS: 300,
   BANG_CHIEN_MANUAL_ADD_PENALTY: 50,
   SCRIM_MANUAL_ADD_PENALTY: 50,
-  BANG_CHIEN_MANUAL_ADD_POINTS: 150,
-  SCRIM_MANUAL_ADD_POINTS: 50,
-  BANG_CHIEN_RESERVE_POINTS: 50,
-  SCRIM_RESERVE_POINTS: 25,
-  KPI_WEEKLY_POINTS: 100,
-  KPI_TOP1_GUILD_POINTS: 150,
-  KPI_TOP2_GUILD_POINTS: 120,
-  KPI_TOP3_GUILD_POINTS: 90,
-  KPI_TOP1_SECT_POINTS: 80,
+  BANG_CHIEN_MANUAL_ADD_POINTS: 550,
+  SCRIM_MANUAL_ADD_POINTS: 250,
+  BANG_CHIEN_RESERVE_POINTS: 150,
+  SCRIM_RESERVE_POINTS: 75,
+  KPI_WEEKLY_POINTS: 250,
+  KPI_TOP1_GUILD_POINTS: 300,
+  KPI_TOP2_GUILD_POINTS: 240,
+  KPI_TOP3_GUILD_POINTS: 180,
+  KPI_TOP1_SECT_POINTS: 160,
 } as const;
 
 export function getGuildRankMeta(tier: number): GuildRankMeta {
@@ -209,12 +209,12 @@ export function getGuildRankMeta(tier: number): GuildRankMeta {
 
 export function calculateBaseRankTier(points: number): GuildRankTier {
   const pts = Number.isFinite(points) ? Math.max(0, Math.floor(points)) : 0;
-  if (pts < 300) return 1;
-  if (pts < 800) return 2;
-  if (pts < 1400) return 3;
-  if (pts < 2100) return 4;
-  if (pts < 3000) return 5;
-  if (pts < 4000) return 6;
+  if (pts < 600) return 1;
+  if (pts < 1600) return 2;
+  if (pts < 2800) return 3;
+  if (pts < 4200) return 4;
+  if (pts < 6000) return 5;
+  if (pts < 8000) return 6;
   return 7;
 }
 
@@ -288,7 +288,7 @@ export function buildRankProgressParts(
     }
     return {
       barLine: "▰▰▰▰▰▰▰▰▰▰ **100%**",
-      detailLine: `${formatPts(pts)} pts (đạt mốc 4.000 — chờ 00:00 xét Top 30)`,
+      detailLine: `${formatPts(pts)} pts (đạt mốc ${formatPts(GUILD_RANK_BY_TIER[7].minPoints)} — chờ 00:00 xét Top 30)`,
     };
   }
 
@@ -365,7 +365,7 @@ export interface FormationRankSyncAction {
 /**
  * Tính bậc rank hiện tại & đỉnh cao sau khi cộng hoặc trừ điểm.
  * - Khi cộng điểm (delta >= 0): cho phép thăng hạng ngay tới bậc 7, không hạ bậc 8..10 trước 00:00.
- * - Khi trừ điểm (delta < 0): hạ bậc ngay nếu tụt xuống dưới mốc 4.000 (bậc 1..6), giữ nguyên peak_rank_tier lịch sử.
+ * - Khi trừ điểm (delta < 0): hạ bậc ngay nếu tụt xuống dưới mốc 8.000 (bậc 1..6), giữ nguyên peak_rank_tier lịch sử.
  */
 export function computeNextRankTiersAfterDelta(params: {
   currentRankTier: number;
