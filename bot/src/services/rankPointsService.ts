@@ -31,6 +31,25 @@ const lastMsgMsByKey = new Map<string, number>();
 const msgCapReachedDateByKey = new Map<string, string>();
 const voiceCapReachedDateByKey = new Map<string, string>();
 
+export type ActivityUpdatedHook = (params: {
+  guildId: string;
+  discordId: string;
+  dailyMsgPoints: number;
+  dailyVoicePoints: number;
+  now: Date;
+}) => Promise<void>;
+
+let activityUpdatedHook: ActivityUpdatedHook | null = null;
+const cacheInvalidateListeners = new Set<(guildId: string) => void>();
+
+export function registerActivityUpdatedHook(hook: ActivityUpdatedHook): void {
+  activityUpdatedHook = hook;
+}
+
+export function registerRankCacheInvalidateListener(listener: (guildId: string) => void): void {
+  cacheInvalidateListeners.add(listener);
+}
+
 function makeUserKey(guildId: string, discordId: string): string {
   return `${guildId}:${discordId}`;
 }
@@ -96,6 +115,9 @@ export function invalidateGuildRankCache(guildId: string, newSeasonLabel?: strin
       voiceCapReachedDateByKey.delete(key);
     }
   }
+  for (const listener of cacheInvalidateListeners) {
+    listener(guildId);
+  }
 }
 
 function normalizeScoreRowForSeason(
@@ -136,15 +158,23 @@ function normalizeScoreRowForSeason(
   };
 }
 
-async function addPointsToMemberScore(params: {
+interface AddPointsResult {
+  applied: number;
+  dailyMsgPoints: number;
+  dailyVoicePoints: number;
+}
+
+async function addPointsToMemberScoreInternal(params: {
   guildId: string;
   discordId: string;
   seasonLabel: string;
   pointsToAdd: number;
   now?: Date;
   kind?: "msg" | "voice" | "bonus";
-}): Promise<number> {
-  if (params.pointsToAdd <= 0) return 0;
+}): Promise<AddPointsResult> {
+  if (params.pointsToAdd <= 0) {
+    return { applied: 0, dailyMsgPoints: 0, dailyVoicePoints: 0 };
+  }
 
   return enqueueUserRankUpdate(params.guildId, params.discordId, async () => {
     const now = params.now ?? new Date();
@@ -176,13 +206,21 @@ async function addPointsToMemberScore(params: {
         const lastMs = Date.parse(state.lastMsgAt);
         if (!Number.isNaN(lastMs) && now.getTime() - lastMs < RANK_POINT_RULES.MSG_COOLDOWN_MS) {
           lastMsgMsByKey.set(key, lastMs);
-          return 0;
+          return {
+            applied: 0,
+            dailyMsgPoints: state.dailyMsgPoints,
+            dailyVoicePoints: state.dailyVoicePoints,
+          };
         }
       }
       const remaining = RANK_POINT_RULES.DAILY_MSG_CAP - state.dailyMsgPoints;
       if (remaining <= 0) {
         msgCapReachedDateByKey.set(key, todayStr);
-        return 0;
+        return {
+          applied: 0,
+          dailyMsgPoints: state.dailyMsgPoints,
+          dailyVoicePoints: state.dailyVoicePoints,
+        };
       }
       applied = Math.min(applied, remaining);
       nextDailyMsg += applied;
@@ -195,7 +233,11 @@ async function addPointsToMemberScore(params: {
       const remaining = RANK_POINT_RULES.DAILY_VOICE_CAP - state.dailyVoicePoints;
       if (remaining <= 0) {
         voiceCapReachedDateByKey.set(key, todayStr);
-        return 0;
+        return {
+          applied: 0,
+          dailyMsgPoints: state.dailyMsgPoints,
+          dailyVoicePoints: state.dailyVoicePoints,
+        };
       }
       applied = Math.min(applied, remaining);
       nextDailyVoice += applied;
@@ -231,8 +273,24 @@ async function addPointsToMemberScore(params: {
       throw new Error(`Không thể cập nhật member_rank_scores: ${upsertErr.message}`);
     }
 
-    return applied;
+    return {
+      applied,
+      dailyMsgPoints: nextDailyMsg,
+      dailyVoicePoints: nextDailyVoice,
+    };
   });
+}
+
+async function addPointsToMemberScore(params: {
+  guildId: string;
+  discordId: string;
+  seasonLabel: string;
+  pointsToAdd: number;
+  now?: Date;
+  kind?: "msg" | "voice" | "bonus";
+}): Promise<number> {
+  const result = await addPointsToMemberScoreInternal(params);
+  return result.applied;
 }
 
 async function adjustMemberRankPoints(params: {
@@ -349,7 +407,7 @@ export async function awardMessageActivityPoints(
 
   try {
     const seasonLabel = await getGuildRankSeasonLabel(guildId);
-    return await addPointsToMemberScore({
+    const res = await addPointsToMemberScoreInternal({
       guildId,
       discordId,
       seasonLabel,
@@ -357,6 +415,21 @@ export async function awardMessageActivityPoints(
       now,
       kind: "msg",
     });
+    if (res.applied > 0 && activityUpdatedHook) {
+      void activityUpdatedHook({
+        guildId,
+        discordId,
+        dailyMsgPoints: res.dailyMsgPoints,
+        dailyVoicePoints: res.dailyVoicePoints,
+        now,
+      }).catch((hookErr) => {
+        console.error(
+          "[RankPoints] Lỗi kiểm tra thưởng 3/3 sau chat:",
+          hookErr instanceof Error ? hookErr.message : hookErr
+        );
+      });
+    }
+    return res.applied;
   } catch (err) {
     console.error("[RankPoints] Lỗi cộng điểm tin nhắn:", err instanceof Error ? err.message : err);
     return 0;
@@ -375,7 +448,7 @@ export async function awardVoiceActivityPoints(
 
   try {
     const seasonLabel = await getGuildRankSeasonLabel(guildId);
-    return await addPointsToMemberScore({
+    const res = await addPointsToMemberScoreInternal({
       guildId,
       discordId,
       seasonLabel,
@@ -383,6 +456,21 @@ export async function awardVoiceActivityPoints(
       now,
       kind: "voice",
     });
+    if (res.applied > 0 && activityUpdatedHook) {
+      void activityUpdatedHook({
+        guildId,
+        discordId,
+        dailyMsgPoints: res.dailyMsgPoints,
+        dailyVoicePoints: res.dailyVoicePoints,
+        now,
+      }).catch((hookErr) => {
+        console.error(
+          "[RankPoints] Lỗi kiểm tra thưởng 3/3 sau voice:",
+          hookErr instanceof Error ? hookErr.message : hookErr
+        );
+      });
+    }
+    return res.applied;
   } catch (err) {
     console.error("[RankPoints] Lỗi cộng điểm voice:", err instanceof Error ? err.message : err);
     return 0;
@@ -953,6 +1041,99 @@ export async function awardPredictionRankPoints(params: {
   }
 
   return { awardedIds, failedIds };
+}
+
+export type DailyRankSourceType =
+  | "DAILY_CHECKIN"
+  | "DAILY_STREAK"
+  | "DAILY_QUIZ"
+  | "DAILY_ALL_CLEAR";
+
+/**
+ * Cộng điểm thưởng Daily idempotent theo `(guild_id, discord_id, season_label, source_type, source_key)`.
+ */
+export async function awardDailySourceBonusPoints(params: {
+  guildId: string;
+  discordId: string;
+  sourceType: DailyRankSourceType;
+  sourceKey: string;
+  points: number;
+  now?: Date;
+}): Promise<{ inserted: boolean; added: number; seasonLabel: string }> {
+  const safePoints = Math.max(0, Math.floor(params.points));
+  const seasonLabel = await getGuildRankSeasonLabel(params.guildId);
+  if (safePoints <= 0) {
+    return { inserted: false, added: 0, seasonLabel };
+  }
+
+  const inserted = await tryInsertPointLog({
+    guildId: params.guildId,
+    discordId: params.discordId,
+    seasonLabel,
+    sourceType: params.sourceType,
+    sourceKey: params.sourceKey,
+    points: safePoints,
+  });
+
+  if (!inserted) {
+    return { inserted: false, added: 0, seasonLabel };
+  }
+
+  const added = await addPointsToMemberScore({
+    guildId: params.guildId,
+    discordId: params.discordId,
+    seasonLabel,
+    pointsToAdd: safePoints,
+    now: params.now ?? new Date(),
+    kind: "bonus",
+  });
+
+  return { inserted: true, added, seasonLabel };
+}
+
+export interface MemberTodayActivityPoints {
+  seasonLabel: string;
+  seasonPoints: number;
+  currentRankTier: number;
+  dailyMsgPoints: number;
+  dailyVoicePoints: number;
+}
+
+/**
+ * Đọc điểm chat/voice hôm nay và tổng điểm mùa hiện tại của thành viên.
+ */
+export async function getMemberTodayActivityPoints(
+  guildId: string,
+  discordId: string,
+  now: Date = new Date()
+): Promise<MemberTodayActivityPoints> {
+  const seasonLabel = await getGuildRankSeasonLabel(guildId);
+  const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+
+  const { data, error } = await supabase
+    .from("member_rank_scores")
+    .select("*")
+    .eq("guild_id", guildId)
+    .eq("discord_id", discordId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Không thể đọc điểm hoạt động hôm nay: ${error.message}`);
+  }
+
+  const state = normalizeScoreRowForSeason(
+    (data ?? null) as MemberRankScoreRecord | null,
+    seasonLabel,
+    todayStr
+  );
+
+  return {
+    seasonLabel,
+    seasonPoints: state.seasonPoints,
+    currentRankTier: state.currentRankTier,
+    dailyMsgPoints: state.dailyMsgPoints,
+    dailyVoicePoints: state.dailyVoicePoints,
+  };
 }
 
 /**

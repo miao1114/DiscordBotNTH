@@ -182,6 +182,27 @@ export interface MemberRankScoreRecord {
   updated_at: string;
 }
 
+export interface MemberDailyTaskRecord {
+  guild_id: string;
+  discord_id: string;
+  current_streak: number;
+  best_streak: number;
+  last_checkin_date: string | null;
+  fortune_tier: string | null;
+  fortune_label: string | null;
+  fortune_message: string | null;
+  fortune_points: number;
+  streak_bonus_points: number;
+  quiz_date: string | null;
+  quiz_question_id: number | null;
+  quiz_answer_index: number | null;
+  quiz_is_correct: boolean | null;
+  quiz_points: number;
+  all_clear_date: string | null;
+  all_clear_points: number;
+  updated_at: string;
+}
+
 export type {
   MatchPredictionEntryRecord,
   MatchPredictionRecord,

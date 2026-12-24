@@ -5,6 +5,7 @@ import { chotBaoDanhCommand } from "./commands/chot-bao-danh";
 import { chotDuDoanCommand } from "./commands/chot-du-doan";
 import { vangTranCommand } from "./commands/vang-tran";
 import { chucVuCommand } from "./commands/chuc-vu";
+import { dailyCommand } from "./commands/daily";
 import { demoDongNguoiCommand } from "./commands/demo-dong-nguoi";
 import { guiBangHosoCommand } from "./commands/gui-bang-hoso";
 import { helpCommand } from "./commands/help";
@@ -26,6 +27,7 @@ const commands = [
   helpCommand.toJSON(),
   memeCommand.toJSON(),
   hosoCommand.toJSON(),
+  dailyCommand.toJSON(),
   pnthCommand.toJSON(),
   chucVuCommand.toJSON(),
   nopKpiCommand.toJSON(),

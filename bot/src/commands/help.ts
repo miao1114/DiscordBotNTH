@@ -23,6 +23,7 @@ export async function handleHelpCommand(interaction: ChatInputCommandInteraction
         name: "👤 Hồ sơ & Cá nhân",
         value: [
           "• `/hoso` — Đăng ký hoặc đổi Tên In-game, Môn phái.",
+          "• `/daily` — Điểm danh, gieo quẻ giang hồ, làm đố vui NTH, xem tiến độ Chat/Voice & thưởng 3/3 (chỉ hiện riêng cho bạn).",
           "• `/pnth` — Xem thẻ nhân vật, Rank hiện tại, Rank cao nhất, thanh tiến độ điểm, thành tích PvP & đồng đội ăn ý.",
         ].join("\n"),
         inline: false,

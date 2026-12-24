@@ -4,13 +4,8 @@ import { env } from "./config/env";
 import { preloadRankApplicationEmojis } from "./config/guildRanks";
 import { isGuildWhitelisted, preloadWhitelistCache } from "./utils/whitelist";
 import { handleEventAutocomplete } from "./utils/autocomplete";
-import {
-  handleGuildPositionSelect,
-  handleHosoCommand,
-  handleProfileModalSubmit,
-  handleProfilePinButton,
-  handleSectSelect,
-} from "./commands/hoso";
+import { handleHosoCommand, handleProfileModalSubmit, handleProfilePinButton, handleSectSelect, handleGuildPositionSelect } from "./commands/hoso";
+import { handleDailyCommand, handleDailyQuizButton } from "./commands/daily";
 import { handlePnthCommand, handlePnthEditButton } from "./commands/pnth";
 import { handleChucVuCommand } from "./commands/chuc-vu";
 import { handleKpiReviewButton, handleNopKpiCommand } from "./commands/nop-kpi";
@@ -51,6 +46,7 @@ import {
 import { registerDailyRankJob } from "./jobs/dailyRankUpdate";
 import { registerWeeklyJobs } from "./jobs/weeklyBangChien";
 import { registerWeeklyKpiRewardJobs } from "./jobs/weeklyKpiRewards";
+import { registerDailyTaskHooks } from "./services/dailyTaskService";
 import {
   handleRankMessageCreate,
   handleRankVoiceStateUpdate,
@@ -74,6 +70,7 @@ client.once(Events.ClientReady, (readyClient) => {
   registerWeeklyJobs(readyClient);
   registerWeeklyKpiRewardJobs(readyClient);
   registerDailyRankJob();
+  registerDailyTaskHooks();
   startVoiceActivityTracker(readyClient);
 });
 
@@ -139,6 +136,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
           return await handleHelpCommand(interaction);
         case "hoso":
           return await handleHosoCommand(interaction);
+        case "daily":
+          return await handleDailyCommand(interaction);
         case "pnth":
           return await handlePnthCommand(interaction);
         case "chuc-vu":
@@ -180,6 +179,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
       const id = interaction.customId;
       if (id === "profile_open_btn") {
         return await handleProfilePinButton(interaction);
+      }
+      if (id.startsWith("daily_quiz:")) {
+        return await handleDailyQuizButton(interaction);
       }
       if (id.startsWith("pnth_edit:")) {
         return await handlePnthEditButton(interaction);

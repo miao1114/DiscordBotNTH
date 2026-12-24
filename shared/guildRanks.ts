@@ -17,7 +17,11 @@ export type RankPointSourceType =
   | "KPI_TOP1_GUILD"
   | "KPI_TOP2_GUILD"
   | "KPI_TOP3_GUILD"
-  | "KPI_TOP1_SECT";
+  | "KPI_TOP1_SECT"
+  | "DAILY_CHECKIN"
+  | "DAILY_STREAK"
+  | "DAILY_QUIZ"
+  | "DAILY_ALL_CLEAR";
 
 export interface GuildRankMeta {
   tier: GuildRankTier;
