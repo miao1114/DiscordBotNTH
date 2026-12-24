@@ -15,7 +15,7 @@ import {
 import { SECTS, SectCode, getSectEmoji } from "../config/sects";
 import { supabase } from "../config/supabase";
 import { loadGuildRankLeaderboard } from "../services/rankPointsService";
-import { MemberRankScoreRecord } from "../types/db";
+import { EventType, MemberRankScoreRecord } from "../types/db";
 import { EMBED_COLORS, sanitizeDisplayName } from "../utils/embedBuilders";
 import {
   PvpKpiTitleRecord,
@@ -44,11 +44,26 @@ export const pnthCommand = new SlashCommandBuilder()
       .setRequired(false)
   );
 
+interface ParticipatedMatchCounts {
+  bcMatches: number;
+  scrimMatches: number;
+  totalMatches: number;
+}
+
+const EMPTY_MATCH_COUNTS: ParticipatedMatchCounts = {
+  bcMatches: 0,
+  scrimMatches: 0,
+  totalMatches: 0,
+};
+
 /**
- * Đếm số trận duy nhất (formation_id) user đã tham chiến (team_index > 0)
- * thuộc cả BANG_CHIEN lẫn SCRIM thỏa điều kiện chuẩn isCountableFormation.
+ * Đếm riêng số trận duy nhất (formation_id) user đã tham chiến (team_index > 0)
+ * theo event_type BANG_CHIEN và SCRIM, thỏa điều kiện chuẩn isCountableFormation.
  */
-async function countParticipatedMatches(guildId: string, discordId: string): Promise<number> {
+async function countParticipatedMatches(
+  guildId: string,
+  discordId: string
+): Promise<ParticipatedMatchCounts> {
   const { data: slotRows, error: slotErr } = await supabase
     .from("formation_slots")
     .select("formation_id")
@@ -57,7 +72,7 @@ async function countParticipatedMatches(guildId: string, discordId: string): Pro
 
   if (slotErr) {
     console.error("[pnth] Lỗi truy vấn formation_slots:", slotErr.message);
-    return 0;
+    return EMPTY_MATCH_COUNTS;
   }
 
   const formationIds = Array.from(
@@ -67,7 +82,7 @@ async function countParticipatedMatches(guildId: string, discordId: string): Pro
         .filter((id): id is string => typeof id === "string" && id.length > 0)
     )
   );
-  if (formationIds.length === 0) return 0;
+  if (formationIds.length === 0) return EMPTY_MATCH_COUNTS;
 
   const candidateFormations: Array<{
     id: string;
@@ -89,7 +104,7 @@ async function countParticipatedMatches(guildId: string, discordId: string): Pro
 
     if (formErr) {
       console.error("[pnth] Lỗi truy vấn formations:", formErr.message);
-      return 0;
+      return EMPTY_MATCH_COUNTS;
     }
 
     for (const row of (formRows ?? []) as typeof candidateFormations) {
@@ -97,38 +112,50 @@ async function countParticipatedMatches(guildId: string, discordId: string): Pro
     }
   }
 
-  if (candidateFormations.length === 0) return 0;
+  if (candidateFormations.length === 0) return EMPTY_MATCH_COUNTS;
 
   const eventIds = Array.from(new Set(candidateFormations.map((f) => f.event_id)));
-  const eventStatusById = new Map<string, EventStatus>();
+  const eventById = new Map<string, { status: EventStatus; event_type: EventType }>();
 
   for (const chunk of chunkArray(eventIds, QUERY_CHUNK_SIZE)) {
     const { data: eventRows, error: evErr } = await supabase
       .from("events")
-      .select("id, status")
+      .select("id, status, event_type")
       .eq("guild_id", guildId)
       .in("status", [...COUNTABLE_EVENT_STATUSES])
       .in("id", chunk);
 
     if (evErr) {
       console.error("[pnth] Lỗi truy vấn events:", evErr.message);
-      return 0;
+      return EMPTY_MATCH_COUNTS;
     }
 
-    for (const ev of (eventRows ?? []) as Array<{ id: string; status: EventStatus }>) {
-      eventStatusById.set(ev.id, ev.status);
+    for (const ev of (eventRows ?? []) as Array<{
+      id: string;
+      status: EventStatus;
+      event_type: EventType;
+    }>) {
+      eventById.set(ev.id, { status: ev.status, event_type: ev.event_type });
     }
   }
 
-  const countedIds = new Set<string>();
+  const bcFormationIds = new Set<string>();
+  const scrimFormationIds = new Set<string>();
   for (const formation of candidateFormations) {
-    const status = eventStatusById.get(formation.event_id);
-    if (status && isCountableFormation(formation, status)) {
-      countedIds.add(formation.id);
+    const ev = eventById.get(formation.event_id);
+    if (!ev || !isCountableFormation(formation, ev.status)) continue;
+    if (ev.event_type === "BANG_CHIEN") {
+      bcFormationIds.add(formation.id);
+    } else if (ev.event_type === "SCRIM") {
+      scrimFormationIds.add(formation.id);
     }
   }
 
-  return countedIds.size;
+  return {
+    bcMatches: bcFormationIds.size,
+    scrimMatches: scrimFormationIds.size,
+    totalMatches: bcFormationIds.size + scrimFormationIds.size,
+  };
 }
 
 function formatGuildPosition(position?: string | null): string {
@@ -137,11 +164,43 @@ function formatGuildPosition(position?: string | null): string {
   return "🔹 Bang Chúng";
 }
 
-function getDefaultTitleByMatches(participatedCount: number): string {
-  if (participatedCount >= 10) return "🛡️ Cột Trụ Bang Chiến";
-  if (participatedCount >= 5) return "🔥 Dũng Sĩ Quả Cảm";
-  if (participatedCount >= 1) return "⚔️ Chiến Binh Bang Hội";
-  return "🌱 Tân Binh Giang Hồ";
+interface TitleTier {
+  tier: number;
+  label: string;
+}
+
+function getBangChienTitleTier(bcMatches: number): TitleTier {
+  if (bcMatches >= 18) return { tier: 10, label: "🏆 Đỉnh Cao Sa Trường" };
+  if (bcMatches >= 15) return { tier: 9, label: "🌌 Huyền Thoại Công Thành" };
+  if (bcMatches >= 12) return { tier: 8, label: "🐉 Vạn Nhân Địch" };
+  if (bcMatches >= 10) return { tier: 7, label: "👑 Trấn Bang Danh Tướng" };
+  if (bcMatches >= 8) return { tier: 6, label: "⚡ Phá Trận Tiên Phong" };
+  if (bcMatches >= 6) return { tier: 5, label: "🦅 Cột Trụ Sa Trường" };
+  if (bcMatches >= 4) return { tier: 4, label: "🏯 Tinh Nhuệ Công Thành" };
+  if (bcMatches >= 3) return { tier: 3, label: "🔥 Dũng Sĩ Bang Chiến" };
+  if (bcMatches >= 2) return { tier: 2, label: "⚔️ Hộ Thành Binh" };
+  if (bcMatches >= 1) return { tier: 1, label: "🛡️ Sơ Nhập Công Thành" };
+  return { tier: 0, label: "🌱 Tân Binh Giang Hồ" };
+}
+
+function getScrimTitleTier(scrimMatches: number): TitleTier {
+  if (scrimMatches >= 36) return { tier: 10, label: "🏆 Bất Bại Đấu Trường" };
+  if (scrimMatches >= 30) return { tier: 9, label: "🌌 Huyền Thoại Scrim" };
+  if (scrimMatches >= 23) return { tier: 8, label: "🐉 Kiếm Thần Luyện Trận" };
+  if (scrimMatches >= 19) return { tier: 7, label: "👑 Chúa Tể Giao Hữu" };
+  if (scrimMatches >= 15) return { tier: 6, label: "⚡ Phong Vân Đấu Trường" };
+  if (scrimMatches >= 11) return { tier: 5, label: "🦅 Bách Chiến Scrim" };
+  if (scrimMatches >= 7) return { tier: 4, label: "🎯 Tinh Nhuệ Luyện Binh" };
+  if (scrimMatches >= 5) return { tier: 3, label: "🔥 Dũng Sĩ Tập Trận" };
+  if (scrimMatches >= 3) return { tier: 2, label: "⚔️ Võ Sinh Diễn Tập" };
+  if (scrimMatches >= 1) return { tier: 1, label: "🗡️ Sơ Nhập Luyện Binh" };
+  return { tier: 0, label: "🌱 Tân Binh Giang Hồ" };
+}
+
+function getDefaultTitleByMatches(counts: ParticipatedMatchCounts): string {
+  const bc = getBangChienTitleTier(counts.bcMatches);
+  const scrim = getScrimTitleTier(counts.scrimMatches);
+  return bc.tier >= scrim.tier ? bc.label : scrim.label;
 }
 
 export async function handlePnthCommand(interaction: ChatInputCommandInteraction) {
@@ -150,7 +209,7 @@ export async function handlePnthCommand(interaction: ChatInputCommandInteraction
   const guildId = interaction.guildId;
   const targetUser = interaction.options.getUser("nguoi_dung") ?? interaction.user;
 
-  const [guildRes, profilesRes, kpiRes, synergyRes, participatedCount, rankRows] =
+  const [guildRes, profilesRes, kpiRes, synergyRes, matchCounts, rankRows] =
     await Promise.all([
       supabase
         .from("guilds")
@@ -228,7 +287,7 @@ export async function handlePnthCommand(interaction: ChatInputCommandInteraction
   const displayTitle =
     titleInfo && titleInfo.titles.length > 0
       ? titleInfo.titles.join(" • ")
-      : getDefaultTitleByMatches(participatedCount);
+      : getDefaultTitleByMatches(matchCounts);
 
   // Chuẩn hóa bảng xếp hạng Rank Bang Hội theo mùa hiện tại
   const normalizedLeaderboard = rankRows
@@ -328,11 +387,12 @@ export async function handlePnthCommand(interaction: ChatInputCommandInteraction
     lines.push("• 💤 *Chưa nộp KPI — gõ `/nop-kpi` để ghi danh!*");
   }
 
-  // Dấu ấn Bang Chiến (BỎ Đoàn quen, HIỂN THỊ 2 dòng)
+  // Dấu ấn Bang Chiến (tách riêng Bang Chiến / Scrim + Đồng đội ăn ý)
   lines.push(
     "",
     "**🏯 Dấu ấn Bang Chiến**",
-    `• 🛡️ Đã tham chiến: **${participatedCount} trận**`
+    `• 🏯 Bang Chiến: **${matchCounts.bcMatches} trận**`,
+    `• ⚔️ Scrim: **${matchCounts.scrimMatches} trận**`
   );
 
   const synergy = synergyRes.data as {
