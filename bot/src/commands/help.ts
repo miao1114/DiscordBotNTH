@@ -32,6 +32,7 @@ export async function handleHelpCommand(interaction: ChatInputCommandInteraction
         value: [
           "• `/nop-kpi` — Nộp điểm Thí Kiếm/Luận Võ kèm ảnh chụp tại kênh KPI (Leader sẽ duyệt).",
           "• `/toppvp` — Xem bảng xếp hạng điểm PvP toàn bang hoặc Top 1 từng môn phái.",
+          "• `/toprank` — Xem bảng xếp hạng Rank Bang Hội (Top 1 – 15 & Top 16 – 30).",
           "• `/bang-vang` — Xem tất cả thành viên đang giữ danh hiệu Top bang / Top phái / nhiều trận nhất.",
         ].join("\n"),
         inline: false,

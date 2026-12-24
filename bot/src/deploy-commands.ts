@@ -16,6 +16,7 @@ import { pnthCommand } from "./commands/pnth";
 import { resetMuaCommand } from "./commands/reset-mua";
 import { setupBangCommand } from "./commands/setup-bang";
 import { toppvpCommand } from "./commands/toppvp";
+import { toprankCommand } from "./commands/toprank";
 import { tuyenScrimCommand } from "./commands/tuyen-scrim";
 import { taoScrimCommand } from "./commands/tao-scrim";
 import { themNguoiCommand } from "./commands/them-nguoi";
@@ -28,6 +29,7 @@ const commands = [
   nopKpiCommand.toJSON(),
   resetMuaCommand.toJSON(),
   toppvpCommand.toJSON(),
+  toprankCommand.toJSON(),
   bangVangCommand.toJSON(),
   setupBangCommand.toJSON(),
   guiBangHosoCommand.toJSON(),
