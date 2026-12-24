@@ -11,13 +11,72 @@ import {
 import { SECTS, SectCode, getSectEmoji } from "../config/sects";
 import { supabase } from "../config/supabase";
 import { getGuildConfig } from "../services/eventService";
-import { awardKpiApprovalRankPoints } from "../services/rankPointsService";
+import {
+  awardKpiApprovalRankPoints,
+  deductKpiTrollRankPoints,
+} from "../services/rankPointsService";
 import { PvpKpiRecord } from "../types/db";
 import { sanitizeDisplayName } from "../utils/embedBuilders";
 import { isKpiAdminOrLeader } from "../utils/permissions";
 import { toFiniteNumber } from "../utils/pvpTitles";
 
-const IMAGE_EXTENSION_REGEX = /\.(png|jpe?g|webp|gif)$/i;
+const MAX_KPI_SCORE = 7000;
+const MAX_KPI_MATCHES = 5000;
+const KPI_TROLL_PENALTY_POINTS = 50;
+const KPI_SUBMIT_COOLDOWN_MS = 5 * 60 * 1000; // 5 phút
+const KPI_LOCK_DURATION_MS = 24 * 60 * 60 * 1000; // 24 giờ
+const ALLOWED_KPI_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+// Cache in-memory (guildId:discordId -> timestamp ms)
+const kpiSubmitCooldownMap = new Map<string, number>();
+const kpiLockUntilMap = new Map<string, number>();
+
+function getUserCooldownKey(guildId: string, discordId: string): string {
+  return `${guildId}:${discordId}`;
+}
+
+function isAllowedStaticImageContentType(contentType: string | null): boolean {
+  if (!contentType) return false;
+  const normalized = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return ALLOWED_KPI_IMAGE_MIMES.has(normalized);
+}
+
+async function getActiveKpiLockUntilMs(
+  guildId: string,
+  discordId: string
+): Promise<number | null> {
+  const key = getUserCooldownKey(guildId, discordId);
+  const now = Date.now();
+
+  const cachedUntil = kpiLockUntilMap.get(key);
+  if (cachedUntil !== undefined) {
+    if (cachedUntil > now) return cachedUntil;
+    kpiLockUntilMap.delete(key);
+  }
+
+  // Best-effort đọc từ DB để giữ khóa qua lần restart bot (an toàn nếu chưa chạy migration)
+  const { data, error } = await supabase
+    .from("pvp_kpi_records")
+    .select("kpi_cooldown_until")
+    .eq("guild_id", guildId)
+    .eq("discord_id", discordId)
+    .maybeSingle();
+
+  if (error || !data) {
+    return null;
+  }
+
+  const rawUntil = (data as { kpi_cooldown_until?: string | null }).kpi_cooldown_until;
+  if (!rawUntil) return null;
+
+  const parsedMs = Date.parse(rawUntil);
+  if (Number.isNaN(parsedMs) || parsedMs <= now) {
+    return null;
+  }
+
+  kpiLockUntilMap.set(key, parsedMs);
+  return parsedMs;
+}
 
 export const nopKpiCommand = new SlashCommandBuilder()
   .setName("nop-kpi")
@@ -25,27 +84,29 @@ export const nopKpiCommand = new SlashCommandBuilder()
   .addIntegerOption((opt) =>
     opt
       .setName("diem")
-      .setDescription("Điểm Rank PvP hiện tại (gộp Thí Kiếm & Luận Võ)")
+      .setDescription("Điểm Rank PvP hiện tại (gộp Thí Kiếm & Luận Võ, 0–7.000)")
       .setMinValue(0)
+      .setMaxValue(MAX_KPI_SCORE)
       .setRequired(true)
   )
   .addAttachmentOption((opt) =>
     opt
       .setName("hinh_anh")
-      .setDescription("Ảnh chụp màn hình điểm Rank làm bằng chứng (ảnh 1)")
+      .setDescription("Ảnh chụp màn hình điểm Rank làm bằng chứng (PNG/JPG/WEBP)")
       .setRequired(true)
   )
   .addAttachmentOption((opt) =>
     opt
       .setName("hinh_anh_2")
-      .setDescription("Ảnh chụp bằng chứng thứ 2, VD: Thí Kiếm + Luận Võ (tùy chọn)")
+      .setDescription("Ảnh chụp bằng chứng thứ 2, PNG/JPG/WEBP (tùy chọn)")
       .setRequired(false)
   )
   .addIntegerOption((opt) =>
     opt
       .setName("so_tran")
-      .setDescription("Tổng số trận đã đánh mùa này (tùy chọn)")
+      .setDescription("Tổng số trận đã đánh mùa này (0–5000, tùy chọn)")
       .setMinValue(0)
+      .setMaxValue(MAX_KPI_MATCHES)
       .setRequired(false)
   )
   .addNumberOption((opt) =>
@@ -57,20 +118,11 @@ export const nopKpiCommand = new SlashCommandBuilder()
       .setRequired(false)
   );
 
-function isImageAttachment(contentType: string | null, name: string | null): boolean {
-  if (contentType && contentType.toLowerCase().startsWith("image/")) {
-    return true;
-  }
-  if (name && IMAGE_EXTENSION_REGEX.test(name)) {
-    return true;
-  }
-  return false;
-}
-
 export async function handleNopKpiCommand(interaction: ChatInputCommandInteraction) {
   if (!interaction.guildId) return;
 
   const guildId = interaction.guildId;
+  const userKey = getUserCooldownKey(guildId, interaction.user.id);
   const score = interaction.options.getInteger("diem", true);
   const attachment = interaction.options.getAttachment("hinh_anh", true);
   const attachment2 = interaction.options.getAttachment("hinh_anh_2");
@@ -79,18 +131,63 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
   const winRate =
     winRateRaw !== null ? Math.round(winRateRaw * 100) / 100 : null;
 
-  if (!isImageAttachment(attachment.contentType, attachment.name)) {
+  if (score < 0 || score > MAX_KPI_SCORE) {
     await interaction.editReply({
-      content: "❌ Tệp đính kèm (`hinh_anh`) phải là hình ảnh (PNG, JPG, WEBP, GIF).",
+      content: "❌ Điểm hợp lệ từ **0 đến 7.000 pts**.",
     });
     return;
   }
 
-  if (attachment2 && !isImageAttachment(attachment2.contentType, attachment2.name)) {
+  if (matchesPlayed !== null && (matchesPlayed < 0 || matchesPlayed > MAX_KPI_MATCHES)) {
     await interaction.editReply({
-      content: "❌ Tệp đính kèm thứ 2 (`hinh_anh_2`) phải là hình ảnh (PNG, JPG, WEBP, GIF).",
+      content: `❌ Số trận (\`so_tran\`) phải nằm trong khoảng **0 – ${MAX_KPI_MATCHES.toLocaleString("vi-VN")}**.`,
     });
     return;
+  }
+
+  if (winRate !== null && (!Number.isFinite(winRate) || winRate < 0 || winRate > 100)) {
+    await interaction.editReply({
+      content: "❌ Tỉ lệ thắng (`ti_le_thang`) phải nằm trong khoảng **0 – 100**.",
+    });
+    return;
+  }
+
+  if (!isAllowedStaticImageContentType(attachment.contentType)) {
+    await interaction.editReply({
+      content:
+        "❌ Tệp đính kèm (`hinh_anh`) chỉ chấp nhận ảnh tĩnh **PNG, JPG/JPEG hoặc WEBP** (không nhận GIF, video hay tệp khác).",
+    });
+    return;
+  }
+
+  if (attachment2 && !isAllowedStaticImageContentType(attachment2.contentType)) {
+    await interaction.editReply({
+      content:
+        "❌ Tệp đính kèm thứ 2 (`hinh_anh_2`) chỉ chấp nhận ảnh tĩnh **PNG, JPG/JPEG hoặc WEBP** (không nhận GIF, video hay tệp khác).",
+    });
+    return;
+  }
+
+  const lockUntilMs = await getActiveKpiLockUntilMs(guildId, interaction.user.id);
+  if (lockUntilMs !== null) {
+    const unlockUnix = Math.floor(lockUntilMs / 1000);
+    await interaction.editReply({
+      content: `🔇 Bạn đang bị tạm khóa nộp \`/nop-kpi\` do đơn trước vi phạm. Vui lòng thử lại sau <t:${unlockUnix}:f> (<t:${unlockUnix}:R>).`,
+    });
+    return;
+  }
+
+  const now = Date.now();
+  const cooldownUntilMs = kpiSubmitCooldownMap.get(userKey);
+  if (cooldownUntilMs !== undefined && cooldownUntilMs > now) {
+    const nextSubmitUnix = Math.floor(cooldownUntilMs / 1000);
+    await interaction.editReply({
+      content: `⏳ Bạn nộp KPI quá nhanh. Vui lòng chờ và thử lại <t:${nextSubmitUnix}:R> (cooldown 5 phút mỗi lần nộp).`,
+    });
+    return;
+  }
+  if (cooldownUntilMs !== undefined && cooldownUntilMs <= now) {
+    kpiSubmitCooldownMap.delete(userKey);
   }
 
   const evidenceUrls = attachment2
@@ -181,6 +278,11 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
       .setCustomId(`kpi_reject:${interaction.user.id}`)
       .setLabel("Từ chối")
       .setEmoji("❌")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`kpi_reject_lock:${interaction.user.id}`)
+      .setLabel("Từ chối & Khóa 24h (-50 pts)")
+      .setEmoji("🔇")
       .setStyle(ButtonStyle.Danger)
   );
 
@@ -235,6 +337,9 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
     return;
   }
 
+  // Đặt cooldown 5 phút sau khi đơn được gửi và lưu DB thành công
+  kpiSubmitCooldownMap.set(userKey, Date.now() + KPI_SUBMIT_COOLDOWN_MS);
+
   const profileHint = profile
     ? ""
     : "\n⚠️ Bạn chưa đăng ký `/hoso`, hãy đăng ký để hiển thị đúng tên In-game & môn phái trên BXH nhé!";
@@ -250,9 +355,12 @@ export async function handleKpiReviewButton(interaction: ButtonInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const isApprove = interaction.customId.startsWith("kpi_approve:");
+  const isRejectAndLock = interaction.customId.startsWith("kpi_reject_lock:");
   const targetDiscordId = isApprove
     ? interaction.customId.slice("kpi_approve:".length)
-    : interaction.customId.slice("kpi_reject:".length);
+    : isRejectAndLock
+      ? interaction.customId.slice("kpi_reject_lock:".length)
+      : interaction.customId.slice("kpi_reject:".length);
 
   if (!targetDiscordId) {
     await interaction.editReply({ content: "❌ Không xác định được đơn KPI cần xử lý." });
@@ -381,9 +489,80 @@ export async function handleKpiReviewButton(interaction: ButtonInteraction) {
     return;
   }
 
-  // Từ chối: nếu đã có điểm duyệt cũ thì chỉ xóa pending_* (giữ nguyên updated_at & điểm cũ)
+  // Từ chối (thường hoặc kèm Khóa 24h): giữ nguyên điểm đã duyệt cũ nếu có, dọn sạch ảnh troll
   const hasApprovedScore = toFiniteNumber(record.score) !== null;
-  if (hasApprovedScore) {
+  let lockUntilMs: number | null = null;
+  let persistedLockToDb = false;
+
+  if (isRejectAndLock) {
+    lockUntilMs = Date.now() + KPI_LOCK_DURATION_MS;
+    const lockUntilIso = new Date(lockUntilMs).toISOString();
+    kpiLockUntilMap.set(getUserCooldownKey(interaction.guildId, targetDiscordId), lockUntilMs);
+
+    if (hasApprovedScore) {
+      const { error: clearErr } = await supabase
+        .from("pvp_kpi_records")
+        .update({
+          pending_score: null,
+          pending_matches_played: null,
+          pending_win_rate: null,
+          pending_evidence_url: null,
+          pending_channel_id: null,
+          pending_message_id: null,
+        })
+        .eq("guild_id", interaction.guildId)
+        .eq("discord_id", targetDiscordId);
+
+      if (clearErr) {
+        console.error("[kpi-review] Lỗi từ chối KPI (clear pending):", clearErr.message);
+        await interaction.editReply({ content: "❌ Không thể từ chối đơn KPI lúc này." });
+        return;
+      }
+
+      const { error: lockErr } = await supabase
+        .from("pvp_kpi_records")
+        .update({ kpi_cooldown_until: lockUntilIso })
+        .eq("guild_id", interaction.guildId)
+        .eq("discord_id", targetDiscordId);
+
+      if (lockErr) {
+        console.warn("[kpi-review] Không lưu được kpi_cooldown_until vào DB (đã khóa in-memory):", lockErr.message);
+      } else {
+        persistedLockToDb = true;
+      }
+    } else {
+      const { error: updateLockErr } = await supabase
+        .from("pvp_kpi_records")
+        .update({
+          pending_score: null,
+          pending_matches_played: null,
+          pending_win_rate: null,
+          pending_evidence_url: null,
+          pending_channel_id: null,
+          pending_message_id: null,
+          kpi_cooldown_until: lockUntilIso,
+        })
+        .eq("guild_id", interaction.guildId)
+        .eq("discord_id", targetDiscordId);
+
+      if (!updateLockErr) {
+        persistedLockToDb = true;
+      } else {
+        console.warn("[kpi-review] Chưa có cột kpi_cooldown_until, fallback xóa đơn pending:", updateLockErr.message);
+        const { error: delErr } = await supabase
+          .from("pvp_kpi_records")
+          .delete()
+          .eq("guild_id", interaction.guildId)
+          .eq("discord_id", targetDiscordId);
+
+        if (delErr) {
+          console.error("[kpi-review] Lỗi từ chối KPI (fallback delete row):", delErr.message);
+          await interaction.editReply({ content: "❌ Không thể từ chối đơn KPI lúc này." });
+          return;
+        }
+      }
+    }
+  } else if (hasApprovedScore) {
     const { error: clearErr } = await supabase
       .from("pvp_kpi_records")
       .update({
@@ -416,38 +595,85 @@ export async function handleKpiReviewButton(interaction: ButtonInteraction) {
     }
   }
 
+  let deductedPoints = 0;
+  let penaltyErrorMsg: string | null = null;
+  if (isRejectAndLock) {
+    try {
+      const penaltyRes = await deductKpiTrollRankPoints(
+        interaction.guildId,
+        targetDiscordId,
+        KPI_TROLL_PENALTY_POINTS
+      );
+      deductedPoints = penaltyRes.deductedPoints;
+    } catch (penaltyErr) {
+      penaltyErrorMsg = penaltyErr instanceof Error ? penaltyErr.message : "Unknown error";
+      console.error("[kpi-review] Lỗi trừ 50 điểm Rank Bang Hội:", penaltyErrorMsg);
+    }
+  }
+
   const rejectedRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`kpi_rejected:${targetDiscordId}`)
-      .setLabel("Đã từ chối")
-      .setEmoji("❌")
-      .setStyle(ButtonStyle.Danger)
+      .setLabel(isRejectAndLock ? "Đã từ chối & Khóa 24h (-50 pts)" : "Đã từ chối")
+      .setEmoji(isRejectAndLock ? "🔇" : "❌")
+      .setStyle(isRejectAndLock ? ButtonStyle.Danger : ButtonStyle.Secondary)
       .setDisabled(true)
   );
 
-  const existingEmbeds = interaction.message.embeds;
-  const updatedEmbeds =
-    existingEmbeds.length > 0
-      ? existingEmbeds.map((emb, idx) =>
-          idx === 0
-            ? EmbedBuilder.from(emb)
-                .setColor(0xef4444)
-                .setFooter({ text: `Đã từ chối bởi ${interaction.user.username}` })
-                .setTimestamp()
-            : EmbedBuilder.from(emb).setColor(0xef4444)
-        )
-      : undefined;
+  const unlockUnix = lockUntilMs !== null ? Math.floor(lockUntilMs / 1000) : null;
+  const cleanedLines = [
+    `• Thành viên: <@${targetDiscordId}>`,
+    isRejectAndLock && unlockUnix !== null
+      ? `• 🔇 Đã từ chối, khóa \`/nop-kpi\` 24h và trừ ${KPI_TROLL_PENALTY_POINTS} điểm Rank Bang Hội bởi <@${interaction.user.id}> (mở khóa <t:${unlockUnix}:R>${
+          deductedPoints < KPI_TROLL_PENALTY_POINTS
+            ? ` • thực trừ **-${deductedPoints} pts** do điểm hiện tại thấp hơn 50`
+            : ""
+        }).`
+      : `• ❌ Đã từ chối bởi <@${interaction.user.id}> (không bị phạt).`,
+  ];
+  if (hasApprovedScore) {
+    cleanedLines.push("• Điểm đã duyệt trước đó vẫn được giữ nguyên.");
+  }
+
+  const cleanedEmbed = new EmbedBuilder()
+    .setTitle(`❌ ĐƠN NỘP KPI PvP (MÙA ${record.season_label}) — ĐÃ TỪ CHỐI`.slice(0, 256))
+    .setDescription(cleanedLines.join("\n"))
+    .setColor(0xef4444)
+    .setImage(null)
+    .setFooter({
+      text: isRejectAndLock
+        ? `Đã từ chối, khóa 24h & trừ 50 pts bởi ${interaction.user.username}`
+        : `Đã từ chối bởi ${interaction.user.username} (không bị phạt)`,
+    })
+    .setTimestamp();
 
   await interaction.message
     .edit({
-      ...(updatedEmbeds ? { embeds: updatedEmbeds } : {}),
+      embeds: [cleanedEmbed],
       components: [rejectedRow],
     })
     .catch((err) => console.error("[kpi-review] Lỗi cập nhật nút từ chối:", err));
 
+  if (isRejectAndLock && unlockUnix !== null) {
+    const notes: string[] = [];
+    if (penaltyErrorMsg) {
+      notes.push("⚠️ Trừ điểm Rank Bang Hội gặp lỗi (xem log server).");
+    }
+    if (!persistedLockToDb) {
+      notes.push(
+        "⚠️ Chưa lưu được khóa 24h vào DB (cần chạy `supabase/migration_kpi_cooldown.sql` để giữ khóa qua lần restart bot)."
+      );
+    }
+    const extraNote = notes.length > 0 ? `\n${notes.join("\n")}` : "";
+    await interaction.editReply({
+      content: `🔇 Đã từ chối đơn KPI, gỡ ảnh, khóa <@${targetDiscordId}> nộp \`/nop-kpi\` đến <t:${unlockUnix}:f> (<t:${unlockUnix}:R>) và trừ **${deductedPoints} pts** Rank Bang Hội.${extraNote}`,
+    });
+    return;
+  }
+
   await interaction.editReply({
     content: hasApprovedScore
-      ? `❌ Đã từ chối đơn cập nhật KPI của <@${targetDiscordId}> (giữ nguyên điểm đã duyệt cũ).`
-      : `❌ Đã từ chối đơn KPI của <@${targetDiscordId}>.`,
+      ? `❌ Đã từ chối đơn cập nhật KPI của <@${targetDiscordId}> (không bị phạt, giữ nguyên điểm đã duyệt cũ).`
+      : `❌ Đã từ chối đơn KPI của <@${targetDiscordId}> (không bị phạt).`,
   });
 }

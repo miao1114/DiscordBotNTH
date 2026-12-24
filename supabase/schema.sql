@@ -247,6 +247,7 @@ CREATE TABLE IF NOT EXISTS pvp_kpi_records (
   pending_channel_id TEXT,
   pending_message_id TEXT,
   approved_by_discord_id TEXT,
+  kpi_cooldown_until TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (guild_id, discord_id)
 );

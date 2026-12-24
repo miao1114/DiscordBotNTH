@@ -302,6 +302,32 @@ async function adjustMemberRankPoints(params: {
   });
 }
 
+export async function deductKpiTrollRankPoints(
+  guildId: string,
+  discordId: string,
+  penaltyPoints = 50,
+  now: Date = new Date()
+): Promise<{ deductedPoints: number; seasonLabel: string }> {
+  const safePenalty = Math.max(0, Math.trunc(penaltyPoints));
+  const seasonLabel = await getGuildRankSeasonLabel(guildId);
+  if (safePenalty === 0) {
+    return { deductedPoints: 0, seasonLabel };
+  }
+
+  const appliedDelta = await adjustMemberRankPoints({
+    guildId,
+    discordId,
+    seasonLabel,
+    deltaPoints: -safePenalty,
+    now,
+  });
+
+  return {
+    deductedPoints: Math.abs(appliedDelta),
+    seasonLabel,
+  };
+}
+
 export async function awardMessageActivityPoints(
   guildId: string,
   discordId: string,
