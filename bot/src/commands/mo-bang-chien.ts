@@ -24,7 +24,7 @@ export const moBangChienCommand = new SlashCommandBuilder()
     opt
       .setName("kenh_dang")
       .setDescription("Kênh đăng bảng báo danh Bang Chiến (mặc định dùng kenh_bao_danh_bc)")
-      .addChannelTypes(ChannelType.GuildText)
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setRequired(false)
   )
   .addBooleanOption((opt) =>

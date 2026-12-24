@@ -16,7 +16,7 @@ export const guiBangHosoCommand = new SlashCommandBuilder()
     opt
       .setName("kenh_dang")
       .setDescription("Kênh muốn gửi bảng ghim (bỏ trống sẽ gửi ngay tại kênh hiện tại)")
-      .addChannelTypes(ChannelType.GuildText)
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
       .setRequired(false)
   );
 
