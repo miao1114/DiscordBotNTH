@@ -21,7 +21,7 @@ function chunkArray<T>(items: readonly T[], size: number): T[][] {
 
 /**
  * Xếp hạng lại toàn bộ thành viên của 1 guild theo `season_points DESC, updated_at ASC`,
- * gán lại `current_rank_tier` (5 Độc Cô, 10 Thiên Hạ, 15 Cái Thế cho các user >= 4000)
+ * gán lại `current_rank_tier` (5 Độc Cô, 10 Thiên Hạ, 15 Cái Thế cho các user >= 8000)
  * và cập nhật `peak_rank_tier = MAX(peak_rank_tier, current_rank_tier)`.
  * Giữ nguyên `updated_at` gốc để không phá tie-breaker.
  */

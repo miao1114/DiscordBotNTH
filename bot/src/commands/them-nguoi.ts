@@ -7,6 +7,7 @@ import {
   SlashCommandBuilder,
 } from "discord.js";
 import { MANUAL_DISCORD_ID_PREFIX } from "../../../shared/constants";
+import { RANK_POINT_RULES } from "../../../shared/guildRanks";
 import { isValidUuid } from "../../../shared/matchPredictions";
 import {
   DISPLAY_SECT_ORDER,
@@ -203,8 +204,8 @@ export async function handleThemNguoiCommand(interaction: ChatInputCommandIntera
 
     const penaltyLabel =
       event.event_type === "BANG_CHIEN"
-        ? "**+150 pts** (Bang Chiến, phạt -50)"
-        : "**+50 pts** (Scrim, phạt -50)";
+        ? `**+${RANK_POINT_RULES.BANG_CHIEN_MANUAL_ADD_POINTS} pts** (Bang Chiến, phạt -${RANK_POINT_RULES.BANG_CHIEN_MANUAL_ADD_PENALTY})`
+        : `**+${RANK_POINT_RULES.SCRIM_MANUAL_ADD_POINTS} pts** (Scrim, phạt -${RANK_POINT_RULES.SCRIM_MANUAL_ADD_PENALTY})`;
 
     await interaction.editReply({
       content: [
