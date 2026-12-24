@@ -30,6 +30,15 @@ function markMessageConsumed(messageId: string): void {
   timer.unref();
 }
 
+function normalizeSeasonLabel(raw: string): string {
+  const stripped = raw
+    .normalize("NFC")
+    .trim()
+    .replace(/^(?:(?:mùa|mua)(?:\s*[:\-]\s*|\s+))+/iu, "")
+    .trim();
+  return /^s\d+$/i.test(stripped) ? stripped.toUpperCase() : stripped;
+}
+
 export const resetMuaCommand = new SlashCommandBuilder()
   .setName("reset-mua")
   .setDescription("[Leader/Admin] Reset mùa giải mới (xóa KPI PvP cũ & reset điểm Rank Bang Hội)")
@@ -37,7 +46,7 @@ export const resetMuaCommand = new SlashCommandBuilder()
   .addStringOption((opt) =>
     opt
       .setName("mua_moi")
-      .setDescription("Tên nhãn mùa giải mới (VD: S2, S3)")
+      .setDescription("Chỉ nhập mã mùa, KHÔNG gõ chữ 'Mùa' (VD: S2, S3)")
       .setRequired(true)
       .setMaxLength(32)
   );
@@ -57,7 +66,7 @@ export async function handleResetMuaCommand(interaction: ChatInputCommandInterac
     return;
   }
 
-  const newSeason = interaction.options.getString("mua_moi", true).trim();
+  const newSeason = normalizeSeasonLabel(interaction.options.getString("mua_moi", true));
   if (!newSeason) {
     await interaction.editReply({ content: "❌ Tên mùa mới không được để trống." });
     return;
@@ -125,7 +134,7 @@ export async function handleResetMuaButton(interaction: ButtonInteraction) {
       return;
     }
     initiatorUserId = rest.slice(0, sepIdx);
-    newSeason = rest.slice(sepIdx + 1).trim();
+    newSeason = normalizeSeasonLabel(rest.slice(sepIdx + 1));
     if (!SNOWFLAKE_REGEX.test(initiatorUserId) || !newSeason) {
       await interaction.update({
         content: "⏳ Phiên xác nhận cũ không còn hợp lệ. Vui lòng chạy lại `/reset-mua`.",

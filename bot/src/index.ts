@@ -17,6 +17,7 @@ import { handleKpiReviewButton, handleNopKpiCommand } from "./commands/nop-kpi";
 import { handleHelpCommand } from "./commands/help";
 import { handleResetMuaButton, handleResetMuaCommand } from "./commands/reset-mua";
 import { handleToppvpCommand } from "./commands/toppvp";
+import { handleToprankCommand, handleToprankPageButton } from "./commands/toprank";
 import { handleBangVangCommand } from "./commands/bang-vang";
 import { handleSetupBangCommand } from "./commands/setup-bang";
 import { handleGuiBangHosoCommand } from "./commands/gui-bang-hoso";
@@ -81,7 +82,7 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   void handleRankVoiceStateUpdate(oldState, newState);
 });
 
-const PUBLIC_SLASH_COMMANDS = new Set(["pnth", "toppvp", "bang-vang"]);
+const PUBLIC_SLASH_COMMANDS = new Set(["pnth", "toppvp", "toprank", "bang-vang"]);
 
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
@@ -138,6 +139,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
           return await handleResetMuaCommand(interaction);
         case "toppvp":
           return await handleToppvpCommand(interaction);
+        case "toprank":
+          return await handleToprankCommand(interaction);
         case "bang-vang":
           return await handleBangVangCommand(interaction);
         case "setup-bang":
@@ -176,6 +179,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
       }
       if (id.startsWith("reset_mua_confirm:") || id.startsWith("reset_mua_cancel:")) {
         return await handleResetMuaButton(interaction);
+      }
+      if (id.startsWith("toprank_page:")) {
+        return await handleToprankPageButton(interaction);
       }
       if (id.startsWith("ev_join:")) {
         return await handleEventJoinButton(interaction);
