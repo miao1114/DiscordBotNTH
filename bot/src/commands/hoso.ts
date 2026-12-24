@@ -23,7 +23,12 @@ import {
 import { getGuildConfig, joinEventWithCapCheck, refreshEventBoard } from "../services/eventService";
 import { GUILD_POSITIONS, GuildPosition, SignupStatus } from "../types/db";
 import { EMBED_COLORS } from "../utils/embedBuilders";
-import { isKpiAdminOrLeader, isLeaderOrAdmin } from "../utils/permissions";
+import {
+  buildGuildMemberOnlyMessage,
+  isGuildMemberOrLeader,
+  isKpiAdminOrLeader,
+  isLeaderOrAdmin,
+} from "../utils/permissions";
 
 export type PendingEventAction = "J" | "D" | "S";
 
@@ -93,6 +98,22 @@ export async function openProfileEditor(
   ]);
 
   const member = interaction.member as Parameters<typeof isKpiAdminOrLeader>[0];
+  if (!isEditingOther && !isGuildMemberOrLeader(member, guildConfig)) {
+    const denyPayload = {
+      content: buildGuildMemberOnlyMessage(guildConfig, "tạo hoặc cập nhật hồ sơ bang"),
+      allowedMentions: { parse: [] as [] },
+    };
+    if (interaction.deferred || interaction.replied) {
+      await interaction.editReply(denyPayload);
+    } else {
+      await interaction.reply({
+        ...denyPayload,
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+    return;
+  }
+
   const canEditPosition = isKpiAdminOrLeader(member, guildConfig);
 
   const currentInfo = profile
@@ -184,9 +205,9 @@ export async function handleSectSelect(interaction: StringSelectMenuInteraction)
   const hasTargetUser = parts.length === 3 && parts[1] === "u";
   const targetDiscordId = hasTargetUser ? parts[2] : interaction.user.id;
 
+  const guildConfig = await getGuildConfig(interaction.guildId);
+  const member = interaction.member as Parameters<typeof isLeaderOrAdmin>[0];
   if (hasTargetUser && targetDiscordId !== interaction.user.id) {
-    const guildConfig = await getGuildConfig(interaction.guildId);
-    const member = interaction.member as Parameters<typeof isLeaderOrAdmin>[0];
     if (!isLeaderOrAdmin(member, guildConfig)) {
       await interaction.reply({
         content: "⛔ Bạn không có quyền chỉnh sửa hồ sơ của người khác.",
@@ -194,6 +215,13 @@ export async function handleSectSelect(interaction: StringSelectMenuInteraction)
       });
       return;
     }
+  } else if (!isGuildMemberOrLeader(member, guildConfig)) {
+    await interaction.reply({
+      content: buildGuildMemberOnlyMessage(guildConfig, "tạo hoặc cập nhật hồ sơ bang"),
+      allowedMentions: { parse: [] },
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
   }
 
   const { data: existingProfile } = await supabase
@@ -247,15 +275,21 @@ export async function handleProfileModalSubmit(interaction: ModalSubmitInteracti
   const hasTargetUser = parts.length === 4 && parts[2] === "u";
   const targetDiscordId = hasTargetUser ? parts[3] : interaction.user.id;
 
+  const guildConfigForCheck = await getGuildConfig(interaction.guildId);
+  const memberForCheck = interaction.member as Parameters<typeof isLeaderOrAdmin>[0];
   if (hasTargetUser && targetDiscordId !== interaction.user.id) {
-    const guildConfig = await getGuildConfig(interaction.guildId);
-    const member = interaction.member as Parameters<typeof isLeaderOrAdmin>[0];
-    if (!isLeaderOrAdmin(member, guildConfig)) {
+    if (!isLeaderOrAdmin(memberForCheck, guildConfigForCheck)) {
       await interaction.editReply({
         content: "⛔ Bạn không có quyền chỉnh sửa hồ sơ của người khác.",
       });
       return;
     }
+  } else if (!isGuildMemberOrLeader(memberForCheck, guildConfigForCheck)) {
+    await interaction.editReply({
+      content: buildGuildMemberOnlyMessage(guildConfigForCheck, "tạo hoặc cập nhật hồ sơ bang"),
+      allowedMentions: { parse: [] },
+    });
+    return;
   }
 
   const ingameName = interaction.fields.getTextInputValue("ingame_name").trim();
