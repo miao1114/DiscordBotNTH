@@ -1,6 +1,6 @@
 import { AutocompleteInteraction, ChatInputCommandInteraction, SlashCommandBuilder } from "discord.js";
 import { getGuildConfig } from "../services/eventService";
-import { addMeme, getMemes, removeMeme } from "../services/memeService";
+import { addMeme, getMemes, MAX_MEMES_PER_GUILD, removeMeme } from "../services/memeService";
 import { normalizeTrigger } from "../utils/memeText";
 import {
   buildGuildMemberOnlyMessage,
@@ -43,11 +43,18 @@ export const memeCommand = new SlashCommandBuilder()
 export async function handleMemeAutocomplete(interaction: AutocompleteInteraction) {
   if (!interaction.guildId) return interaction.respond([]);
 
+  // Autocomplete chỉ dùng cho /meme xoa: gợi ý đúng những meme người này được xoá
+  const guildConfig = await getGuildConfig(interaction.guildId);
+  const member = interaction.member;
+  if (!isGuildMemberOrLeader(member, guildConfig)) return interaction.respond([]);
+  const canDeleteAll = isKpiAdminOrLeader(member, guildConfig);
+
   const query = normalizeTrigger(interaction.options.getFocused());
-  const choices = [...(await getMemes(interaction.guildId)).keys()]
-    .filter((t) => t.includes(query))
+  const choices = [...(await getMemes(interaction.guildId)).values()]
+    .filter((m) => canDeleteAll || m.created_by === interaction.user.id)
+    .filter((m) => m.trigger.includes(query))
     .slice(0, 25)
-    .map((t) => ({ name: t, value: t }));
+    .map((m) => ({ name: m.trigger, value: m.trigger }));
   await interaction.respond(choices);
 }
 
@@ -107,14 +114,16 @@ export async function handleMemeCommand(interaction: ChatInputCommandInteraction
   }
 
   const image = interaction.options.getAttachment("anh", true);
-  const contentType = image.contentType?.split(";")[0] ?? "";
+  const contentType = image.contentType?.split(";")[0].trim().toLowerCase() ?? "";
   if (!IMAGE_TYPES.includes(contentType) || image.size > MAX_IMAGE_BYTES) {
     await interaction.editReply("❌ Chỉ nhận ảnh png, jpg, gif, webp tối đa 5 MB.");
     return;
   }
 
-  const response = await fetch(image.url);
-  if (!response.ok) {
+  const data = await fetch(image.url, { signal: AbortSignal.timeout(10_000) })
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .catch(() => null);
+  if (!data) {
     await interaction.editReply("❌ Không tải được ảnh từ Discord, thử lại nhé.");
     return;
   }
@@ -122,7 +131,7 @@ export async function handleMemeCommand(interaction: ChatInputCommandInteraction
     guildId,
     trigger,
     interaction.user.id,
-    Buffer.from(await response.arrayBuffer()),
+    Buffer.from(data),
     contentType
   );
 
@@ -130,6 +139,7 @@ export async function handleMemeCommand(interaction: ChatInputCommandInteraction
     content: {
       ok: `✅ Đã lưu. Chat "${trigger}" để gọi ảnh.`,
       duplicate: "⚠️ Câu này đã có meme. Xoá bằng `/meme xoa` rồi thêm lại.",
+      full: `⚠️ Server đã đủ ${MAX_MEMES_PER_GUILD} meme. Xoá bớt bằng \`/meme xoa\`.`,
       error: "❌ Không lưu được meme, thử lại sau.",
     }[result],
     allowedMentions: { parse: [] },
