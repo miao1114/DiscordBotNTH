@@ -35,10 +35,10 @@ interface MemberRankScoreRow {
 
 /**
  * Đối soát điểm 2 chiều (idempotent) trên Web Dashboard:
- * - Thành viên bang đánh chính (`team_index > 0`, `is_guest = false`): +200 (BC) / +100 (Scrim).
- * - Thành viên bang bị thêm tay (`is_manual_add = true`): +150 (BC) / +50 (Scrim) (phạt -50).
+ * - Thành viên bang đánh chính (`team_index > 0`, `is_guest = false`): +600 (BC) / +300 (Scrim).
+ * - Thành viên bang bị thêm tay (`is_manual_add = true`): +550 (BC) / +250 (Scrim) (phạt -50).
  * - Người nhập chay (`manual:*`): 0 điểm.
- * - Thành viên bang báo danh JOIN (không thêm tay) nhưng không vào team chính (Dự bị nhiệt tình): +50 (BC) / +25 (Scrim).
+ * - Thành viên bang báo danh JOIN (không thêm tay) nhưng không vào team chính (Dự bị nhiệt tình): +150 (BC) / +75 (Scrim).
  * - Thành viên từng có log nhưng bị gỡ khỏi đội hình / đánh dấu `DECLINE`: tự động thu hồi điểm cũ.
  * Chỉ chạy khi formation đạt chuẩn `isCountableFormation`.
  */
