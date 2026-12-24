@@ -444,6 +444,8 @@ export function suggestTeamSkills(
         assigned.set(m.discordId, "PHAP_THIEN");
       } else if (m.sectCode === "LONG_NGAM") {
         assigned.set(m.discordId, "QUAN_QUANG");
+      } else if (m.sectCode === "HUYET_HA") {
+        assigned.set(m.discordId, "TUYET_KI_PHAI");
       }
     }
   } else {
@@ -459,6 +461,8 @@ export function suggestTeamSkills(
         assigned.set(m.discordId, remembered.skill);
       } else if (m.sectCode === "CUU_LINH") {
         assigned.set(m.discordId, "CUU_THIEN");
+      } else if (m.sectCode === "HUYET_HA") {
+        assigned.set(m.discordId, "TUYET_KI_PHAI");
       }
     }
   }

@@ -749,6 +749,8 @@ export default function FormationBuilder({
         assignedSkill = remembered[0].skill;
       } else if (player.sectCode === "THIET_Y") {
         assignedSkill = "THAI_CUC_DO";
+      } else if (player.sectCode === "HUYET_HA") {
+        assignedSkill = "TUYET_KI_PHAI";
       }
 
       return {

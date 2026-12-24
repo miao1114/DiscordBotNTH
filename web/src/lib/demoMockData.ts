@@ -246,6 +246,8 @@ export function createDemoBuilderPayload(): EventBuilderPayload {
         assignedSkill = "BANG_HOA";
       } else if (pIdx === 30) {
         assignedSkill = "GAY_KHI";
+      } else if (simulatedSect === "HUYET_HA") {
+        assignedSkill = "TUYET_KI_PHAI";
       }
 
       historySlots.push({

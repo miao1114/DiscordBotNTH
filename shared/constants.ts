@@ -22,6 +22,7 @@ export type SkillCode =
   | "QUAN_QUANG"
   | "PHAP_THIEN"
   | "CUU_THIEN"
+  | "TUYET_KI_PHAI"
   | "VAN_KIEM_QUYET"
   | "BANG_HOA"
   | "GAY_KHI";
@@ -123,6 +124,15 @@ export const SKILLS: Record<SkillCode, SkillMeta> = {
     bgRgba: "rgba(180, 83, 9, 0.32)",
     textHex: "#FED7AA",
   },
+  TUYET_KI_PHAI: {
+    code: "TUYET_KI_PHAI",
+    label: "Tuyệt Kĩ Phái",
+    group: "PRIORITY",
+    colorHex: "#E11D48",
+    borderHex: "#F43F5E",
+    bgRgba: "rgba(159, 18, 57, 0.38)",
+    textHex: "#FFE4E6",
+  },
   // Nhóm tùy chọn (không ưu tiên phái, không áp luật ràng buộc)
   VAN_KIEM_QUYET: {
     code: "VAN_KIEM_QUYET",
@@ -170,6 +180,7 @@ export const PRIORITY_SKILL_CODES: readonly SkillCode[] = [
   "QUAN_QUANG",
   "PHAP_THIEN",
   "CUU_THIEN",
+  "TUYET_KI_PHAI",
 ] as const;
 
 export const OPTIONAL_SKILL_CODES: readonly SkillCode[] = [
@@ -235,6 +246,14 @@ export function normalizeSkillCode(raw?: string | null): SkillCode | null {
   }
   if (token === "cuu_thien" || token.includes("cuu_thien")) {
     return "CUU_THIEN";
+  }
+  if (
+    token === "tuyet_ki_phai" ||
+    token === "tuyet_ky_phai" ||
+    token.includes("tuyet_ki_phai") ||
+    token.includes("tuyet_ky_phai")
+  ) {
+    return "TUYET_KI_PHAI";
   }
   if (token === "van_kiem_quyet" || token.includes("van_kiem_quyet")) {
     return "VAN_KIEM_QUYET";
