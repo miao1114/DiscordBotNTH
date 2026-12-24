@@ -63,7 +63,7 @@ export async function handleHelpCommand(interaction: ChatInputCommandInteraction
       {
         name: "🛠️ Quản trị (Admin / Leader)",
         value: [
-          "• `/setup-bang` — Cài đặt kênh báo danh Bang Chiến, kênh báo danh Scrim mặc định, kênh Tuyển Scrim, kênh Leader, kênh thông báo & role bang.",
+          "• `/setup-bang` — Cài đặt kênh báo danh Bang Chiến, kênh báo danh Scrim mặc định, kênh Tuyển Scrim, kênh Leader, kênh thông báo & role Bang Chúng / Bằng Hữu / Leader.",
           "• `/gui-bang-hoso` — Ghim bảng nút bấm đăng ký/sửa hồ sơ cố định trên kênh.",
           "• `/chuc-vu` — Gán chức vụ bang (`Bang Chúng`, `Đương Gia`, `Lead Đoàn`) cho thành viên.",
           "• `/them-nguoi` — Thêm tay thành viên Bang Chúng (phạt -50 pts) hoặc nhập chay khách ngoài (0 pts) vào sự kiện.",

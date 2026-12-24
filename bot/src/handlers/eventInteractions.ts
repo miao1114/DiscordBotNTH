@@ -16,10 +16,40 @@ import {
 import { openProfileEditor } from "../commands/hoso";
 import {
   getEventById,
+  getGuildConfig,
   joinEventWithCapCheck,
   refreshEventBoard,
 } from "../services/eventService";
-import { EventSignup, MemberProfile } from "../types/db";
+import { EventSignup, EventType, MemberProfile } from "../types/db";
+import {
+  buildGuildMemberOnlyMessage,
+  isGuildMemberOrLeader,
+} from "../utils/permissions";
+
+/**
+ * Phân quyền báo danh theo loại sự kiện:
+ * - BANG_CHIEN: CHỈ Role Bang Chúng (bc_role_id) hoặc Admin/Leader.
+ * - SCRIM: Cho phép cả Bằng Hữu báo danh bình thường.
+ */
+async function ensureCanInteractWithEvent(
+  interaction: ButtonInteraction | StringSelectMenuInteraction,
+  eventType: EventType
+): Promise<boolean> {
+  if (eventType !== "BANG_CHIEN" || !interaction.guildId) {
+    return true;
+  }
+  const guildConfig = await getGuildConfig(interaction.guildId);
+  const member = interaction.member as Parameters<typeof isGuildMemberOrLeader>[0];
+  if (isGuildMemberOrLeader(member, guildConfig)) {
+    return true;
+  }
+  await interaction.editReply({
+    content: buildGuildMemberOnlyMessage(guildConfig, "báo danh Bang Chiến"),
+    allowedMentions: { parse: [] },
+    components: [],
+  });
+  return false;
+}
 
 async function getMemberProfile(
   guildId: string,
@@ -67,6 +97,10 @@ export async function handleEventJoinButton(interaction: ButtonInteraction) {
     await interaction.editReply({
       content: "🔒 Sự kiện này đã chốt sổ, không thể thay đổi báo danh.",
     });
+    return;
+  }
+
+  if (!(await ensureCanInteractWithEvent(interaction, event.event_type))) {
     return;
   }
 
@@ -126,6 +160,10 @@ export async function handleEventDeclineButton(interaction: ButtonInteraction) {
     return;
   }
 
+  if (!(await ensureCanInteractWithEvent(interaction, event.event_type))) {
+    return;
+  }
+
   if (!profile) {
     await openProfileEditor(interaction, { eventId, action: "D" });
     return;
@@ -181,6 +219,10 @@ export async function handleEventChangeSectButton(interaction: ButtonInteraction
     return;
   }
 
+  if (!(await ensureCanInteractWithEvent(interaction, event.event_type))) {
+    return;
+  }
+
   if (!profile) {
     await openProfileEditor(interaction, { eventId, action: "S" });
     return;
@@ -228,6 +270,10 @@ export async function handleEventSectPickSelect(interaction: StringSelectMenuInt
       content: "🔒 Sự kiện này đã chốt sổ.",
       components: [],
     });
+    return;
+  }
+
+  if (!(await ensureCanInteractWithEvent(interaction, event.event_type))) {
     return;
   }
 

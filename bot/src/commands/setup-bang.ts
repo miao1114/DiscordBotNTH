@@ -55,6 +55,12 @@ export const setupBangCommand = new SlashCommandBuilder()
   )
   .addRoleOption((opt) =>
     opt
+      .setName("role_bang_huu")
+      .setDescription("Role Bằng Hữu (khách giao lưu/cựu thành viên: tạo hồ sơ, meme, KPI, Scrim; không bị nhắc BC)")
+      .setRequired(false)
+  )
+  .addRoleOption((opt) =>
+    opt
       .setName("role_leader")
       .setDescription("Role Leader có quyền xếp đội hình trên Web")
       .setRequired(false)
@@ -77,6 +83,7 @@ export async function handleSetupBangCommand(interaction: ChatInputCommandIntera
   const leaderCh = interaction.options.getChannel("kenh_leader");
   const announceCh = interaction.options.getChannel("kenh_thong_bao");
   const bcRole = interaction.options.getRole("role_bang_chien");
+  const friendRole = interaction.options.getRole("role_bang_huu");
   const leaderRole = interaction.options.getRole("role_leader");
 
   if (signupCh) updates.signup_channel_id = signupCh.id;
@@ -85,6 +92,7 @@ export async function handleSetupBangCommand(interaction: ChatInputCommandIntera
   if (leaderCh) updates.leader_channel_id = leaderCh.id;
   if (announceCh) updates.announce_channel_id = announceCh.id;
   if (bcRole) updates.bc_role_id = bcRole.id;
+  if (friendRole) updates.friend_role_id = friendRole.id;
   if (leaderRole) updates.leader_role_id = leaderRole.id;
 
   if (Object.keys(updates).length === 1) {
@@ -105,7 +113,7 @@ export async function handleSetupBangCommand(interaction: ChatInputCommandIntera
     console.error("[SetupBang] Lỗi cập nhật:", error?.message ?? "No row returned");
     await interaction.editReply({
       content:
-        "❌ Không thể lưu cấu hình. Kiểm tra kết nối Supabase (và đảm bảo đã chạy migration `migration_split_scrim_channel.sql` nếu cập nhật `kenh_bao_danh_scrim`).",
+        "❌ Không thể lưu cấu hình. Kiểm tra kết nối Supabase (và đảm bảo đã chạy migration `migration_split_scrim_channel.sql` / `migration_friend_role.sql` nếu cập nhật kênh Scrim hoặc `role_bang_huu`).",
     });
     return;
   }
@@ -121,6 +129,7 @@ export async function handleSetupBangCommand(interaction: ChatInputCommandIntera
     `• Kênh Leader (\`kenh_leader\`): ${cfg.leader_channel_id ? `<#${cfg.leader_channel_id}>` : "Chưa đặt"}`,
     `• Kênh Thông báo (\`kenh_thong_bao\`): ${cfg.announce_channel_id ? `<#${cfg.announce_channel_id}>` : "Chưa đặt"}`,
     `• Role Bang Chiến (\`role_bang_chien\`): ${cfg.bc_role_id ? `<@&${cfg.bc_role_id}>` : "Chưa đặt"}`,
+    `• Role Bằng Hữu (\`role_bang_huu\`): ${cfg.friend_role_id ? `<@&${cfg.friend_role_id}>` : "Chưa đặt"}`,
     `• Role Leader (\`role_leader\`): ${cfg.leader_role_id ? `<@&${cfg.leader_role_id}>` : "Chưa đặt"}`,
   ];
 

@@ -24,7 +24,8 @@ import { getGuildConfig, joinEventWithCapCheck, refreshEventBoard } from "../ser
 import { GUILD_POSITIONS, GuildPosition, SignupStatus } from "../types/db";
 import { EMBED_COLORS } from "../utils/embedBuilders";
 import {
-  buildGuildMemberOnlyMessage,
+  buildMemberOrFriendOnlyMessage,
+  isGuildMemberOrFriendOrLeader,
   isGuildMemberOrLeader,
   isKpiAdminOrLeader,
   isLeaderOrAdmin,
@@ -98,9 +99,9 @@ export async function openProfileEditor(
   ]);
 
   const member = interaction.member as Parameters<typeof isKpiAdminOrLeader>[0];
-  if (!isEditingOther && !isGuildMemberOrLeader(member, guildConfig)) {
+  if (!isEditingOther && !isGuildMemberOrFriendOrLeader(member, guildConfig)) {
     const denyPayload = {
-      content: buildGuildMemberOnlyMessage(guildConfig, "tạo hoặc cập nhật hồ sơ bang"),
+      content: buildMemberOrFriendOnlyMessage(guildConfig, "tạo hoặc cập nhật hồ sơ"),
       allowedMentions: { parse: [] as [] },
     };
     if (interaction.deferred || interaction.replied) {
@@ -215,9 +216,9 @@ export async function handleSectSelect(interaction: StringSelectMenuInteraction)
       });
       return;
     }
-  } else if (!isGuildMemberOrLeader(member, guildConfig)) {
+  } else if (!isGuildMemberOrFriendOrLeader(member, guildConfig)) {
     await interaction.reply({
-      content: buildGuildMemberOnlyMessage(guildConfig, "tạo hoặc cập nhật hồ sơ bang"),
+      content: buildMemberOrFriendOnlyMessage(guildConfig, "tạo hoặc cập nhật hồ sơ"),
       allowedMentions: { parse: [] },
       flags: MessageFlags.Ephemeral,
     });
@@ -284,9 +285,9 @@ export async function handleProfileModalSubmit(interaction: ModalSubmitInteracti
       });
       return;
     }
-  } else if (!isGuildMemberOrLeader(memberForCheck, guildConfigForCheck)) {
+  } else if (!isGuildMemberOrFriendOrLeader(memberForCheck, guildConfigForCheck)) {
     await interaction.editReply({
-      content: buildGuildMemberOnlyMessage(guildConfigForCheck, "tạo hoặc cập nhật hồ sơ bang"),
+      content: buildMemberOrFriendOnlyMessage(guildConfigForCheck, "tạo hoặc cập nhật hồ sơ"),
       allowedMentions: { parse: [] },
     });
     return;
@@ -326,13 +327,19 @@ export async function handleProfileModalSubmit(interaction: ModalSubmitInteracti
   if (hasPending && action && eventId) {
     const { data: ev } = await supabase
       .from("events")
-      .select("id, status")
+      .select("id, status, event_type")
       .eq("id", eventId)
       .eq("guild_id", interaction.guildId)
       .maybeSingle();
 
     if (!ev || ev.status !== "OPEN") {
       signupNoteLine = "\n⚠️ Sự kiện bạn vừa bấm đã chốt sổ nên chưa thể tự động báo danh.";
+    } else if (
+      ev.event_type === "BANG_CHIEN" &&
+      !isGuildMemberOrLeader(memberForCheck, guildConfigForCheck)
+    ) {
+      signupNoteLine =
+        "\n⚠️ Hồ sơ đã được lưu, nhưng chỉ Role Bang Chúng mới được báo danh Bang Chiến.";
     } else {
       const statusMap: Record<PendingEventAction, SignupStatus> = {
         J: "JOIN",

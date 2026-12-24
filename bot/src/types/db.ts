@@ -22,6 +22,7 @@ export interface GuildConfig {
   leader_channel_id: string | null;
   announce_channel_id: string | null;
   bc_role_id: string | null;
+  friend_role_id?: string | null;
   leader_role_id: string | null;
   auto_bc_enabled: boolean;
   auto_bc_post_cron: string;

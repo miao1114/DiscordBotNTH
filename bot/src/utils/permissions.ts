@@ -106,3 +106,54 @@ export function buildGuildMemberOnlyMessage(
   }
   return `⚠️ Server chưa cấu hình Role Bang Chúng (\`role_bang_chien\`). Vui lòng báo Admin/Leader chạy \`/setup-bang role_bang_chien:...\` trước khi ${actionText}.`;
 }
+
+/**
+ * Kiểm tra thành viên có Role Bằng Hữu (`friend_role_id`) hay không.
+ * Chỉ ĐỌC role/permission, tuyệt đối không thêm/xóa role.
+ */
+export function hasFriendRole(
+  member: GuildMember | APIInteractionGuildMember | null,
+  guildConfig: GuildConfig | null
+): boolean {
+  if (!member) return false;
+  const friendRoleId = guildConfig?.friend_role_id;
+  if (!friendRoleId) return false;
+
+  if (member instanceof GuildMember) {
+    return member.roles.cache.has(friendRoleId);
+  }
+  return member.roles.includes(friendRoleId);
+}
+
+/**
+ * Kiểm tra thành viên có Role Bang Chúng (`bc_role_id`), Role Bằng Hữu (`friend_role_id`)
+ * hoặc là Admin/Leader hay không.
+ * Dùng cho các tính năng mở rộng cho Bằng Hữu: /hoso, /meme, /nop-kpi.
+ */
+export function isGuildMemberOrFriendOrLeader(
+  member: GuildMember | APIInteractionGuildMember | null,
+  guildConfig: GuildConfig | null
+): boolean {
+  if (!member) return false;
+  if (isGuildMemberOrLeader(member, guildConfig)) return true;
+  return hasFriendRole(member, guildConfig);
+}
+
+export function buildMemberOrFriendOnlyMessage(
+  guildConfig: GuildConfig | null,
+  actionText: string
+): string {
+  const bcRoleId = guildConfig?.bc_role_id;
+  const friendRoleId = guildConfig?.friend_role_id;
+
+  if (bcRoleId && friendRoleId) {
+    return `⛔ Chỉ thành viên có role <@&${bcRoleId}> hoặc <@&${friendRoleId}> (hoặc Admin/Leader) mới được phép ${actionText}.`;
+  }
+  if (bcRoleId) {
+    return `⛔ Chỉ thành viên có role <@&${bcRoleId}> (hoặc Admin/Leader) mới được phép ${actionText}.`;
+  }
+  if (friendRoleId) {
+    return `⛔ Chỉ thành viên có role <@&${friendRoleId}> (hoặc Admin/Leader) mới được phép ${actionText}.`;
+  }
+  return `⚠️ Server chưa cấu hình Role Bang Chúng (\`role_bang_chien\`) hoặc Role Bằng Hữu (\`role_bang_huu\`). Vui lòng báo Admin/Leader chạy \`/setup-bang\` trước khi ${actionText}.`;
+}

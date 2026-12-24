@@ -18,8 +18,8 @@ import {
 import { PvpKpiRecord } from "../types/db";
 import { sanitizeDisplayName } from "../utils/embedBuilders";
 import {
-  buildGuildMemberOnlyMessage,
-  isGuildMemberOrLeader,
+  buildMemberOrFriendOnlyMessage,
+  isGuildMemberOrFriendOrLeader,
   isKpiAdminOrLeader,
 } from "../utils/permissions";
 import { toFiniteNumber } from "../utils/pvpTitles";
@@ -127,10 +127,10 @@ export async function handleNopKpiCommand(interaction: ChatInputCommandInteracti
 
   const guildId = interaction.guildId;
   const guildConfig = await getGuildConfig(guildId);
-  const member = interaction.member as Parameters<typeof isGuildMemberOrLeader>[0];
-  if (!isGuildMemberOrLeader(member, guildConfig)) {
+  const member = interaction.member as Parameters<typeof isGuildMemberOrFriendOrLeader>[0];
+  if (!isGuildMemberOrFriendOrLeader(member, guildConfig)) {
     await interaction.editReply({
-      content: buildGuildMemberOnlyMessage(guildConfig, "nộp KPI PvP"),
+      content: buildMemberOrFriendOnlyMessage(guildConfig, "nộp KPI PvP"),
       allowedMentions: { parse: [] },
     });
     return;

@@ -15,8 +15,9 @@ import {
 import { SECTS, SectCode, getSectEmoji } from "../config/sects";
 import { supabase } from "../config/supabase";
 import { loadGuildRankLeaderboard } from "../services/rankPointsService";
-import { EventType, MemberRankScoreRecord } from "../types/db";
+import { EventType, GuildConfig, MemberRankScoreRecord } from "../types/db";
 import { EMBED_COLORS, sanitizeDisplayName } from "../utils/embedBuilders";
+import { hasFriendRole, isGuildMemberOrLeader } from "../utils/permissions";
 import {
   PvpKpiTitleRecord,
   PvpMemberProfileLite,
@@ -158,7 +159,8 @@ async function countParticipatedMatches(
   };
 }
 
-function formatGuildPosition(position?: string | null): string {
+function formatGuildPosition(position?: string | null, isFriendOnly = false): string {
+  if (isFriendOnly) return "🌿 Bằng Hữu";
   if (position === "Đương Gia") return "👑 Đương Gia";
   if (position === "Lead Đoàn") return "⭐ Lead Đoàn";
   return "🔹 Bang Chúng";
@@ -213,7 +215,7 @@ export async function handlePnthCommand(interaction: ChatInputCommandInteraction
     await Promise.all([
       supabase
         .from("guilds")
-        .select("pvp_season_label, rank_season_label, leader_role_id")
+        .select("pvp_season_label, rank_season_label, leader_role_id, bc_role_id, friend_role_id")
         .eq("guild_id", guildId)
         .maybeSingle(),
       supabase
@@ -246,7 +248,18 @@ export async function handlePnthCommand(interaction: ChatInputCommandInteraction
     pvp_season_label?: string | null;
     rank_season_label?: string | null;
     leader_role_id?: string | null;
+    bc_role_id?: string | null;
+    friend_role_id?: string | null;
   } | null;
+  const guildConfigLite = guildData as GuildConfig | null;
+  const targetMember =
+    interaction.guild?.members.cache.get(targetUser.id) ??
+    (await interaction.guild?.members.fetch(targetUser.id).catch(() => null)) ??
+    null;
+  const isFriendOnly =
+    targetMember !== null &&
+    !isGuildMemberOrLeader(targetMember, guildConfigLite) &&
+    hasFriendRole(targetMember, guildConfigLite);
   const seasonLabel = guildData?.pvp_season_label?.trim() || "S1";
   const rankSeasonLabel = guildData?.rank_season_label?.trim() || "S1";
   const allProfiles = (profilesRes.data ?? []) as PvpMemberProfileLite[];
@@ -363,7 +376,7 @@ export async function handlePnthCommand(interaction: ChatInputCommandInteraction
   lines.push(
     "**👤 Thông tin cơ bản**",
     `• Môn phái: ${sectEmoji} **${sectMeta.name}**`,
-    `• Chức vụ: ${formatGuildPosition(profile.guild_position)}`,
+    `• Chức vụ: ${formatGuildPosition(profile.guild_position, isFriendOnly)}`,
     ""
   );
 

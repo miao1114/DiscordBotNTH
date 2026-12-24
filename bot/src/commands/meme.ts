@@ -3,8 +3,8 @@ import { getGuildConfig } from "../services/eventService";
 import { addMeme, getMemes, MAX_MEMES_PER_GUILD, removeMeme } from "../services/memeService";
 import { isCommonPhrase, MIN_TRIGGER_LENGTH, normalizeTrigger } from "../utils/memeText";
 import {
-  buildGuildMemberOnlyMessage,
-  isGuildMemberOrLeader,
+  buildMemberOrFriendOnlyMessage,
+  isGuildMemberOrFriendOrLeader,
   isKpiAdminOrLeader,
 } from "../utils/permissions";
 
@@ -46,7 +46,7 @@ export async function handleMemeAutocomplete(interaction: AutocompleteInteractio
   // Autocomplete chỉ dùng cho /meme xoa: gợi ý đúng những meme người này được xoá
   const guildConfig = await getGuildConfig(interaction.guildId);
   const member = interaction.member;
-  if (!isGuildMemberOrLeader(member, guildConfig)) return interaction.respond([]);
+  if (!isGuildMemberOrFriendOrLeader(member, guildConfig)) return interaction.respond([]);
   const canDeleteAll = isKpiAdminOrLeader(member, guildConfig);
 
   const query = normalizeTrigger(interaction.options.getFocused());
@@ -67,8 +67,11 @@ export async function handleMemeCommand(interaction: ChatInputCommandInteraction
 
   const guildConfig = await getGuildConfig(guildId);
   const member = interaction.member;
-  if (!isGuildMemberOrLeader(member, guildConfig)) {
-    await interaction.editReply(buildGuildMemberOnlyMessage(guildConfig, "dùng lệnh meme"));
+  if (!isGuildMemberOrFriendOrLeader(member, guildConfig)) {
+    await interaction.editReply({
+      content: buildMemberOrFriendOnlyMessage(guildConfig, "dùng lệnh meme"),
+      allowedMentions: { parse: [] },
+    });
     return;
   }
 
