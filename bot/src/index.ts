@@ -15,6 +15,8 @@ import { handlePnthCommand, handlePnthEditButton } from "./commands/pnth";
 import { handleChucVuCommand } from "./commands/chuc-vu";
 import { handleKpiReviewButton, handleNopKpiCommand } from "./commands/nop-kpi";
 import { handleHelpCommand } from "./commands/help";
+import { handleMemeAutocomplete, handleMemeCommand } from "./commands/meme";
+import { handleMemeMessage } from "./services/memeService";
 import { handleResetMuaButton, handleResetMuaCommand } from "./commands/reset-mua";
 import { handleToppvpCommand } from "./commands/toppvp";
 import { handleToprankCommand, handleToprankPageButton } from "./commands/toprank";
@@ -60,6 +62,7 @@ const client = new Client({
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent, // Privileged: phải bật trong Developer Portal (dùng cho /meme)
     GatewayIntentBits.GuildVoiceStates,
   ],
 });
@@ -76,6 +79,7 @@ client.once(Events.ClientReady, (readyClient) => {
 
 client.on(Events.MessageCreate, (message) => {
   void handleRankMessageCreate(message);
+  void handleMemeMessage(message);
 });
 
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
@@ -120,11 +124,17 @@ client.on(Events.InteractionCreate, async (interaction) => {
     }
 
     if (interaction.isAutocomplete()) {
+      if (interaction.commandName === "meme") {
+        await handleMemeAutocomplete(interaction);
+        return;
+      }
       return await handleEventAutocomplete(interaction);
     }
 
     if (interaction.isChatInputCommand()) {
       switch (interaction.commandName) {
+        case "meme":
+          return await handleMemeCommand(interaction);
         case "help":
           return await handleHelpCommand(interaction);
         case "hoso":

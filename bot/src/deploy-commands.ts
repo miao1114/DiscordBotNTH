@@ -9,6 +9,7 @@ import { demoDongNguoiCommand } from "./commands/demo-dong-nguoi";
 import { guiBangHosoCommand } from "./commands/gui-bang-hoso";
 import { helpCommand } from "./commands/help";
 import { hosoCommand } from "./commands/hoso";
+import { memeCommand } from "./commands/meme";
 import { moBangChienCommand } from "./commands/mo-bang-chien";
 import { nhacBaoDanhCommand } from "./commands/nhac-bao-danh";
 import { nopKpiCommand } from "./commands/nop-kpi";
@@ -23,6 +24,7 @@ import { themNguoiCommand } from "./commands/them-nguoi";
 
 const commands = [
   helpCommand.toJSON(),
+  memeCommand.toJSON(),
   hosoCommand.toJSON(),
   pnthCommand.toJSON(),
   chucVuCommand.toJSON(),

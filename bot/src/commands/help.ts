@@ -51,6 +51,15 @@ export async function handleHelpCommand(interaction: ChatInputCommandInteraction
         inline: false,
       },
       {
+        name: "😂 Meme",
+        value: [
+          "• `/meme them` — Lưu một ảnh kèm câu nhắc; chat đúng câu đó là bot gửi ảnh.",
+          "• `/meme xoa` — Xoá meme (người thêm hoặc Leader/Admin).",
+          "• `/meme danh-sach` — Xem các câu nhắc đang có.",
+        ].join("\n"),
+        inline: false,
+      },
+      {
         name: "🛠️ Quản trị (Admin / Leader)",
         value: [
           "• `/setup-bang` — Cài đặt kênh báo danh Bang Chiến, kênh báo danh Scrim mặc định, kênh Tuyển Scrim, kênh Leader, kênh thông báo & role bang.",
