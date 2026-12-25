@@ -14,7 +14,7 @@ import {
   computeDailyProgressSummary,
   getFortuneMetaByTier,
   getNextStreakMilestoneInfo,
-  getNextVnMidnightUnix,
+  getNextDailyResetUnix,
   renderDailyBar,
 } from "../../../shared/dailyTasks";
 import { RANK_POINT_RULES } from "../../../shared/guildRanks";
@@ -113,7 +113,7 @@ function buildDailyReplyPayload(params: {
   });
 
   const milestone = getNextStreakMilestoneInfo(dailyState.current_streak);
-  const nextMidnightUnix = getNextVnMidnightUnix(todayStr);
+  const nextResetUnix = getNextDailyResetUnix(todayStr);
 
   const lines: string[] = [];
 
@@ -240,7 +240,7 @@ function buildDailyReplyPayload(params: {
     }
   }
 
-  lines.push(`⏳ Reset Daily: <t:${nextMidnightUnix}:R>`);
+  lines.push(`⏳ Reset Daily (05:00 sáng): <t:${nextResetUnix}:R>`);
 
   const titleName = sanitizeDisplayName(displayName);
   const titlePrefix = sectEmoji ? `${sectEmoji} ` : "";

@@ -10,7 +10,7 @@ import {
 import { env } from "../config/env";
 import { supabase } from "../config/supabase";
 import { MemberDailyTaskRecord } from "../types/db";
-import { getDateStringInTimeZone } from "../utils/datetime";
+import { getDailyResetDateString } from "../utils/datetime";
 import {
   MemberTodayActivityPoints,
   awardDailySourceBonusPoints,
@@ -116,7 +116,7 @@ export async function checkAndAwardDailyAllClear(params: {
   now?: Date;
 }): Promise<{ awarded: boolean; added: number; row?: MemberDailyTaskRecord }> {
   const now = params.now ?? new Date();
-  const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+  const todayStr = getDailyResetDateString(now, env.TIMEZONE);
   const key = makeKey(params.guildId, params.discordId);
 
   if (
@@ -202,7 +202,7 @@ export async function openOrCheckinDaily(
   discordId: string,
   now: Date = new Date()
 ): Promise<DailyViewResult> {
-  const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+  const todayStr = getDailyResetDateString(now, env.TIMEZONE);
   const todayQuestion = getDailyQuizQuestionForDate(todayStr);
 
   const stateResult = await enqueueUserDailyUpdate(guildId, discordId, async () => {
@@ -314,7 +314,7 @@ export async function submitDailyQuizAnswer(params: {
   now?: Date;
 }): Promise<DailyViewResult> {
   const now = params.now ?? new Date();
-  const todayStr = getDateStringInTimeZone(now, env.TIMEZONE);
+  const todayStr = getDailyResetDateString(now, env.TIMEZONE);
   const todayQuestion = getDailyQuizQuestionForDate(todayStr);
 
   if (params.dateStr !== todayStr || params.questionId !== todayQuestion.id) {

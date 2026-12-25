@@ -7,7 +7,7 @@ import {
   calculateNextStreak,
   computeDailyProgressSummary,
   getNextStreakMilestoneInfo,
-  getNextVnMidnightUnix,
+  getNextDailyResetUnix,
   getStreakMilestoneBonus,
   renderDailyBar,
   rollDailyFortune,
@@ -16,6 +16,7 @@ import {
   NTH_QUIZ_BANK,
   getDailyQuizQuestionForDate,
 } from "../shared/nthQuizBank";
+import { getDailyResetDateString } from "../bot/src/utils/datetime";
 
 // 1. Kiểm tra bộ 100 câu hỏi
 assert.equal(NTH_QUIZ_BANK.length, 100, "Ngân hàng câu hỏi phải có đúng 100 câu");
@@ -162,10 +163,35 @@ assert.equal(DAILY_TASK_RULES.ALL_CLEAR_BONUS_POINTS, 50);
 assert.equal(renderDailyBar(50, 100, 10), "▰▰▰▰▰▱▱▱▱▱");
 assert.equal(renderDailyBar(240, 240, 10), "▰▰▰▰▰▰▰▰▰▰");
 
-// 6. Kiểm tra reset 00:00 giờ VN (UTC+7)
-const nextMidnightUnix = getNextVnMidnightUnix("2026-12-24");
-const expectedUtcMs = Date.UTC(2026, 11, 24, 17, 0, 0, 0); // 2026-12-25 00:00:00 UTC+7
-assert.equal(nextMidnightUnix, Math.floor(expectedUtcMs / 1000));
+// 6. Kiểm tra reset 05:00 sáng giờ VN (UTC+7)
+const nextResetUnix = getNextDailyResetUnix("2026-12-24");
+const expectedUtcMs = Date.UTC(2026, 11, 24, 22, 0, 0, 0); // 2026-12-25 05:00:00 UTC+7
+assert.equal(nextResetUnix, Math.floor(expectedUtcMs / 1000));
+
+// 6b. Kiểm tra skip câu hỏi đã hỏi lúc 00:00 ngày 2026-12-25 và không lặp 100 ngày liên tiếp
+const q24 = getDailyQuizQuestionForDate("2026-12-24");
+const q25New = getDailyQuizQuestionForDate("2026-12-25");
+assert.notEqual(q25New.id, q24.id, "Câu hỏi 25/12 phải khác 24/12");
+const dayIndex25 = Math.floor(Date.UTC(2026, 11, 25) / 86_400_000);
+const oldQ25Idx = (((dayIndex25 * 37 + 13) % NTH_QUIZ_BANK.length) + NTH_QUIZ_BANK.length) % NTH_QUIZ_BANK.length;
+const oldQ25 = NTH_QUIZ_BANK[oldQ25Idx];
+assert.notEqual(
+  q25New.id,
+  oldQ25.id,
+  `Câu hỏi 25/12 mới (#${q25New.id}) phải bỏ qua câu cũ đã hỏi lúc 00:00 (#${oldQ25.id})`
+);
+const usedFromDec25 = new Set<number>();
+for (let d = 0; d < 100; d += 1) {
+  const dt = new Date(Date.UTC(2026, 11, 25 + d));
+  usedFromDec25.add(getDailyQuizQuestionForDate(dt.toISOString().slice(0, 10)).id);
+}
+assert.equal(usedFromDec25.size, 100, "100 ngày từ 25/12/2026 phải không lặp câu nào");
+
+// 6c. Kiểm tra biên ngày reset 05:00 sáng VN (04:59:59 -> ngày cũ, 05:00:00 -> ngày mới)
+const before5am = new Date(Date.UTC(2026, 11, 24, 21, 59, 59)); // 2026-12-25 04:59:59 UTC+7
+const at5am = new Date(Date.UTC(2026, 11, 24, 22, 0, 0)); // 2026-12-25 05:00:00 UTC+7
+assert.equal(getDailyResetDateString(before5am, "Asia/Ho_Chi_Minh"), "2026-12-24");
+assert.equal(getDailyResetDateString(at5am, "Asia/Ho_Chi_Minh"), "2026-12-25");
 
 // 7. Kiểm tra file docs/daily_quiz_bank.md chứa đủ 100 câu
 const docPath = path.resolve(__dirname, "..", "docs", "daily_quiz_bank.md");
