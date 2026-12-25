@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
-import { ChevronDown, ChevronUp, Loader2, Plus, Search, Shield, Users, X } from "lucide-react";
+import { Loader2, Plus, Search, Shield, Users, X } from "lucide-react";
 import { SECT_LIST, SECTS, SectCode, isManualTextDiscordId } from "@shared/constants";
 import { FormationDivisionConfig, getDivisionShortLabel } from "@shared/divisionConfig";
 import { PoolPlayerView, TapSelection } from "./types";
@@ -21,8 +21,6 @@ interface PoolPanelProps {
   tapSelection: TapSelection | null;
   onTapPoolPlayer: (discordId: string) => void;
   onTapPoolBackground: () => void;
-  mobileOpen: boolean;
-  onToggleMobileOpen: () => void;
 }
 
 function PoolPlayerCard({
@@ -189,8 +187,6 @@ export default function PoolPanel({
   tapSelection,
   onTapPoolPlayer,
   onTapPoolBackground,
-  mobileOpen,
-  onToggleMobileOpen,
 }: PoolPanelProps) {
   const [sectFilter, setSectFilter] = useState<SectCode | "ALL">("ALL");
   const [search, setSearch] = useState<string>("");
@@ -399,34 +395,9 @@ export default function PoolPanel({
   );
 
   return (
-    <>
-      {/* PC Sidebar cố định >= 1024px */}
-      <aside className="hidden lg:block lg:w-80 lg:shrink-0">
-        <div className="sticky top-28 h-[calc(100vh-8rem)]">{content}</div>
-      </aside>
-
-      {/* Mobile Bottom Drawer < 1024px */}
-      <div className="fixed inset-x-0 bottom-0 z-30 lg:hidden">
-        <div className="border-t border-gray-800 bg-[#121622] shadow-2xl">
-          <button
-            type="button"
-            onClick={onToggleMobileOpen}
-            className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-white"
-          >
-            <span className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-indigo-400" />
-              Pool chưa xếp: {allRemaining.length} người (Chính {mainPlayers.length} • Dự bị{" "}
-              {reservePlayers.length})
-            </span>
-            {mobileOpen ? (
-              <ChevronDown className="h-4 w-4 text-gray-400" />
-            ) : (
-              <ChevronUp className="h-4 w-4 text-gray-400" />
-            )}
-          </button>
-          {mobileOpen && <div className="h-[55vh] border-t border-gray-800">{content}</div>}
-        </div>
-      </div>
-    </>
+    /* PC Sidebar cố định >= 1024px */
+    <aside className="hidden lg:block lg:w-80 lg:shrink-0">
+      <div className="sticky top-28 h-[calc(100vh-8rem)]">{content}</div>
+    </aside>
   );
 }

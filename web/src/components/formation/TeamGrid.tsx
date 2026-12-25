@@ -12,6 +12,7 @@ interface TeamGridProps {
   layout: FormationDivisionConfig[];
   slots: PlacedSlotState[];
   issues: FormationValidationIssue[];
+  activeDivisionFilter?: number | null;
   isShortRoster?: boolean;
   canManualAdd?: boolean;
   manualAddIds?: ReadonlySet<string>;
@@ -95,13 +96,13 @@ function SlotRow({
       <div
         ref={setDropRef}
         onClick={onTap}
-        className={`flex h-11 items-center justify-between rounded-lg border border-dashed px-3 text-xs transition-all duration-150 ${
+        className={`flex min-h-[44px] items-center justify-between rounded-lg border border-dashed px-3 py-1 text-xs transition-all duration-150 lg:h-11 lg:py-0 ${
           isOver
             ? "border-indigo-400 bg-indigo-500/20 text-indigo-200 ring-2 ring-indigo-500/30"
             : isSelected
               ? "border-indigo-400 bg-indigo-500/15 text-indigo-200 ring-2 ring-indigo-500/25"
               : hasActiveTapSelection
-                ? "border-indigo-500/40 bg-indigo-500/[0.04] text-slate-400 hover:border-indigo-400/70 hover:bg-indigo-500/10"
+                ? "border-indigo-400/60 bg-indigo-500/10 text-indigo-200 hover:border-indigo-400 hover:bg-indigo-500/15"
                 : "border-slate-700/80 bg-slate-950/30 text-slate-500 hover:border-indigo-400/60 hover:bg-indigo-500/[0.06] hover:text-slate-300"
         } ${tapMode || hasActiveTapSelection ? "cursor-pointer" : ""}`}
       >
@@ -143,7 +144,7 @@ function SlotRow({
       {...(tapMode ? {} : attributes)}
       onClick={onTap}
       style={{ borderLeftColor: sect.colorHex, borderLeftWidth: 3 }}
-      className={`group flex h-11 select-none items-center justify-between gap-2 rounded-lg border px-2.5 text-xs transition-all duration-150 ${
+      className={`group flex min-h-[44px] select-none items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-xs transition-all duration-150 lg:h-11 lg:py-0 ${
         isOver
           ? "border-indigo-400 bg-indigo-500/25 ring-2 ring-indigo-500/30"
           : isSelected
@@ -192,24 +193,39 @@ function SlotRow({
           </span>
         )}
         {placed.isTeamLead && (
-          <span
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit();
+            }}
             title="Team Lead"
-            className="inline-flex items-center rounded-md border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300"
+            aria-label={`Chỉnh vai trò Lead cho ${placed.ingameName}`}
+            className="inline-flex items-center rounded-md border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300 transition-colors hover:border-amber-400/60 hover:bg-amber-500/20"
           >
             <Crown className="h-3 w-3" />
-          </span>
+          </button>
         )}
         {skillMeta && (
-          <span
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit();
+            }}
             style={{
               borderColor: skillMeta.borderHex,
               background: skillMeta.bgGradient ?? skillMeta.bgRgba,
               color: skillMeta.textHex,
             }}
-            className="shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+            title="Đổi tuyệt kĩ"
+            aria-label={`Đổi tuyệt kĩ cho ${placed.ingameName}`}
+            className="shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-opacity hover:opacity-90"
           >
             {skillMeta.label}
-          </span>
+          </button>
         )}
         {isManualAdd && canManualAdd && onRemoveManual && (
           <button
@@ -252,6 +268,7 @@ export default function TeamGrid({
   layout,
   slots,
   issues,
+  activeDivisionFilter = null,
   isShortRoster = false,
   canManualAdd = false,
   manualAddIds,
@@ -271,7 +288,12 @@ export default function TeamGrid({
   return (
     <div className="space-y-6">
       {layout
-        .filter((division) => division.teams.length > 0)
+        .filter(
+          (division) =>
+            division.teams.length > 0 &&
+            (activeDivisionFilter === null ||
+              division.divisionIndex === activeDivisionFilter)
+        )
         .map((division) => {
         const mode = getDivisionMode(division);
         const divIssues = issues.filter(
@@ -287,7 +309,7 @@ export default function TeamGrid({
         return (
           <section
             key={`${division.divisionIndex}-${division.divisionKey}`}
-            className="rounded-2xl border border-white/[0.08] bg-[#121622] p-4 sm:p-5"
+            className="rounded-2xl border border-white/[0.08] bg-[#121622] p-3 sm:p-4 lg:p-5"
           >
             {/* Header Đoàn */}
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-gray-800 pb-2.5">
@@ -338,7 +360,7 @@ export default function TeamGrid({
             </div>
 
             {/* Grid các Team */}
-            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-3.5 xl:grid-cols-2">
               {division.teams.map((team) => {
                 const teamIssues = issues.filter(
                   (i) =>
@@ -366,7 +388,7 @@ export default function TeamGrid({
                 return (
                   <div
                     key={team.teamIndex}
-                    className="rounded-xl border border-white/[0.07] bg-[#0d1018] p-3.5"
+                    className="rounded-xl border border-white/[0.07] bg-[#0d1018] p-2.5 lg:p-3.5"
                   >
                     <div className="mb-3 flex items-center justify-between gap-2">
                       <div className="text-xs font-bold text-slate-100 sm:text-sm">
