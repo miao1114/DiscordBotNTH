@@ -1,4 +1,10 @@
-import { SECTS, SectCode, TEAM_RULES, normalizeSkillCode } from "@shared/constants";
+import {
+  SECTS,
+  SectCode,
+  TEAM_RULES,
+  normalizeAssignedSkill,
+  normalizeSlotNote,
+} from "@shared/constants";
 import { FormationDivisionConfig, parseLayoutConfig } from "@shared/divisionConfig";
 import { getSupabaseAdmin } from "./supabaseAdmin";
 
@@ -11,6 +17,7 @@ export interface IncomingFormationSlot {
   sectCode: SectCode;
   isGuest: boolean;
   assignedSkill: string | null;
+  note: string | null;
   isTeamLead: boolean;
 }
 
@@ -151,10 +158,10 @@ export async function saveFormationDraft(
     }
     seenDiscordIds.add(discordId);
 
-    const assignedSkill =
-      typeof s.assignedSkill === "string" && s.assignedSkill.trim().length > 0
-        ? (normalizeSkillCode(s.assignedSkill) ?? s.assignedSkill.trim().slice(0, 80))
-        : null;
+    const assignedSkill = normalizeAssignedSkill(
+      typeof s.assignedSkill === "string" ? s.assignedSkill : null
+    );
+    const note = normalizeSlotNote(typeof s.note === "string" ? s.note : null);
 
     validatedSlots.push({
       divisionIndex,
@@ -166,6 +173,7 @@ export async function saveFormationDraft(
       sectCode: s.sectCode,
       isGuest: Boolean(s.isGuest),
       assignedSkill,
+      note,
       isTeamLead: Boolean(s.isTeamLead),
     });
   }
@@ -218,6 +226,7 @@ export async function saveFormationDraft(
       sect_code: slot.sectCode,
       is_guest: slot.isGuest,
       assigned_skill: slot.assignedSkill,
+      note: slot.note,
       is_team_lead: slot.isTeamLead,
     }));
 

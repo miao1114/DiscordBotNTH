@@ -32,6 +32,7 @@ export interface FormationSlotInput {
   discordId: string | null;
   sectCode: SectCode | null;
   assignedSkill?: string | null;
+  note?: string | null;
 }
 
 export function normalizeToVanSkill(raw?: string | null): ToVanSkillType | null {

@@ -119,7 +119,7 @@ export async function GET(
     const { data: slotRows } = await supabase
       .from("formation_slots")
       .select(
-        "id, formation_id, division_index, division_key, team_index, slot_index, discord_id, ingame_name, sect_code, is_guest, assigned_skill, is_team_lead"
+        "id, formation_id, division_index, division_key, team_index, slot_index, discord_id, ingame_name, sect_code, is_guest, assigned_skill, is_team_lead, note"
       )
       .eq("formation_id", formationRes.data.id)
       .gte("team_index", 1)

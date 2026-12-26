@@ -268,6 +268,9 @@ export function normalizeSkillCode(raw?: string | null): SkillCode | null {
   return null;
 }
 
+export const MAX_CUSTOM_SKILL_LENGTH = 18;
+export const MAX_SLOT_NOTE_LENGTH = 40;
+
 export function getSkillMeta(raw?: string | null): SkillMeta | null {
   const code = normalizeSkillCode(raw);
   return code ? SKILLS[code] : null;
@@ -276,6 +279,55 @@ export function getSkillMeta(raw?: string | null): SkillMeta | null {
 export function getSkillLabel(raw?: string | null): string | null {
   const meta = getSkillMeta(raw);
   return meta ? meta.label : null;
+}
+
+export function isCustomSkill(raw?: string | null): boolean {
+  return (
+    typeof raw === "string" &&
+    raw.trim().length > 0 &&
+    normalizeSkillCode(raw) === null
+  );
+}
+
+export function normalizeAssignedSkill(raw?: string | null): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const builtIn = normalizeSkillCode(trimmed);
+  if (builtIn) return builtIn;
+  return trimmed.slice(0, MAX_CUSTOM_SKILL_LENGTH);
+}
+
+export function normalizeSlotNote(raw?: string | null): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, MAX_SLOT_NOTE_LENGTH);
+}
+
+export interface SkillDisplayInfo {
+  label: string;
+  isCustom: boolean;
+  meta: SkillMeta | null;
+}
+
+export function getSkillDisplay(raw?: string | null): SkillDisplayInfo | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const meta = getSkillMeta(trimmed);
+  if (meta) {
+    return {
+      label: meta.label,
+      isCustom: false,
+      meta,
+    };
+  }
+  return {
+    label: trimmed.slice(0, MAX_CUSTOM_SKILL_LENGTH),
+    isCustom: true,
+    meta: null,
+  };
 }
 
 export interface SectMeta {

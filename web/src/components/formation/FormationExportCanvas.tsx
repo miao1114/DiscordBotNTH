@@ -2,7 +2,12 @@
 
 import React, { forwardRef } from "react";
 import { toPng } from "html-to-image";
-import { SECTS, TEAM_RULES, getSkillMeta } from "@shared/constants";
+import {
+  SECTS,
+  TEAM_RULES,
+  getSkillDisplay,
+  normalizeSlotNote,
+} from "@shared/constants";
 import { FormationDivisionConfig, getDivisionMode } from "@shared/divisionConfig";
 import { EventDetailDto, PlacedSlotState, PoolPlayerView } from "./types";
 
@@ -104,7 +109,9 @@ export async function renderFormationCanvasToPng(
       ) {
         copy.style.width = "auto";
         copy.style.inlineSize = "auto";
-        copy.style.maxWidth = "none";
+        if (!original.style.maxWidth) {
+          copy.style.maxWidth = "none";
+        }
         copy.style.whiteSpace = "nowrap";
         copy.style.flexShrink = "0";
       }
@@ -425,7 +432,8 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                                 }
 
                                 const sect = SECTS[placed.sectCode];
-                                const skillMeta = getSkillMeta(placed.assignedSkill);
+                                const skillDisplay = getSkillDisplay(placed.assignedSkill);
+                                const cleanNote = normalizeSlotNote(placed.note);
 
                                 return (
                                   <div
@@ -437,8 +445,9 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                                       gap: 8,
                                       minWidth: 0,
                                       boxSizing: "border-box",
-                                      height: 36,
-                                      padding: "0 10px",
+                                      ...(cleanNote
+                                        ? { minHeight: 48, padding: "5px 10px" }
+                                        : { height: 36, padding: "0 10px" }),
                                       borderLeft: `4px solid ${sect.colorHex}`,
                                       borderBottom:
                                         slotIdx < 6 ? "1px solid #3B4A62" : "none",
@@ -464,22 +473,50 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                                         decoding="sync"
                                         style={{ objectFit: "contain", flexShrink: 0 }}
                                       />
-                                      <span
+                                      <div
                                         style={{
-                                          display: "block",
-                                          flex: "1 1 0%",
                                           minWidth: 0,
-                                          fontSize: 13,
-                                          fontWeight: 600,
-                                          color: "#F8FAFC",
-                                          whiteSpace: "nowrap",
-                                          overflow: "hidden",
-                                          textOverflow: "ellipsis",
-                                          lineHeight: 1.3,
+                                          flex: "1 1 0%",
+                                          display: "flex",
+                                          flexDirection: "column",
+                                          justifyContent: "center",
                                         }}
                                       >
-                                        {placed.ingameName}
-                                      </span>
+                                        <span
+                                          style={{
+                                            display: "block",
+                                            minWidth: 0,
+                                            fontSize: 13,
+                                            fontWeight: 600,
+                                            color: "#F8FAFC",
+                                            whiteSpace: "nowrap",
+                                            overflow: "hidden",
+                                            textOverflow: "ellipsis",
+                                            lineHeight: 1.3,
+                                          }}
+                                        >
+                                          {placed.ingameName}
+                                        </span>
+                                        {cleanNote && (
+                                          <div
+                                            style={{
+                                              display: "block",
+                                              minWidth: 0,
+                                              fontSize: 10.5,
+                                              fontStyle: "italic",
+                                              fontWeight: 500,
+                                              color: "rgba(252, 211, 77, 0.92)",
+                                              whiteSpace: "nowrap",
+                                              overflow: "hidden",
+                                              textOverflow: "ellipsis",
+                                              lineHeight: 1.25,
+                                              marginTop: 1,
+                                            }}
+                                          >
+                                            ✎ {cleanNote}
+                                          </div>
+                                        )}
+                                      </div>
                                     </div>
 
                                     <div
@@ -524,26 +561,53 @@ const FormationExportCanvas = forwardRef<HTMLDivElement, FormationExportCanvasPr
                                           (Lead)
                                         </span>
                                       )}
-                                      {skillMeta && (
-                                        <span
-                                          data-export-nowrap="1"
-                                          style={{
-                                            fontSize: 11,
-                                            fontWeight: 600,
-                                            color: skillMeta.textHex,
-                                            background:
-                                              skillMeta.bgGradient ?? skillMeta.bgRgba,
-                                            border: `1.5px solid ${skillMeta.borderHex}`,
-                                            padding: "2px 8px",
-                                            borderRadius: 5,
-                                            whiteSpace: "nowrap",
-                                            flexShrink: 0,
-                                            lineHeight: 1.25,
-                                          }}
-                                        >
-                                          {skillMeta.label}
-                                        </span>
-                                      )}
+                                      {skillDisplay &&
+                                        (skillDisplay.isCustom || !skillDisplay.meta ? (
+                                          <span
+                                            data-export-nowrap="1"
+                                            style={{
+                                              fontSize: 11,
+                                              fontWeight: 600,
+                                              color: "#F1F5F9",
+                                              backgroundColor: "rgba(51, 65, 85, 0.65)",
+                                              border:
+                                                "1.5px dashed rgba(148, 163, 184, 0.75)",
+                                              padding: "2px 8px",
+                                              borderRadius: 5,
+                                              whiteSpace: "nowrap",
+                                              flexShrink: 0,
+                                              maxWidth: 120,
+                                              overflow: "hidden",
+                                              textOverflow: "ellipsis",
+                                              lineHeight: 1.25,
+                                            }}
+                                          >
+                                            {skillDisplay.label}
+                                          </span>
+                                        ) : (
+                                          <span
+                                            data-export-nowrap="1"
+                                            style={{
+                                              fontSize: 11,
+                                              fontWeight: 600,
+                                              color: skillDisplay.meta.textHex,
+                                              background:
+                                                skillDisplay.meta.bgGradient ??
+                                                skillDisplay.meta.bgRgba,
+                                              border: `1.5px solid ${skillDisplay.meta.borderHex}`,
+                                              padding: "2px 8px",
+                                              borderRadius: 5,
+                                              whiteSpace: "nowrap",
+                                              flexShrink: 0,
+                                              maxWidth: 120,
+                                              overflow: "hidden",
+                                              textOverflow: "ellipsis",
+                                              lineHeight: 1.25,
+                                            }}
+                                          >
+                                            {skillDisplay.label}
+                                          </span>
+                                        ))}
                                     </div>
                                   </div>
                                 );

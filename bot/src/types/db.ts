@@ -135,6 +135,7 @@ export interface FormationSlotRecord {
   sect_code: SectCode | null;
   is_guest: boolean;
   assigned_skill: string | null;
+  note?: string | null;
   is_team_lead: boolean;
 }
 

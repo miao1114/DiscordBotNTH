@@ -3,10 +3,15 @@
 import React from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { AlertCircle, AlertTriangle, CheckCircle2, Crown, Loader2, Plus, SlidersHorizontal, X } from "lucide-react";
-import { SECTS, TEAM_RULES, getSkillMeta } from "@shared/constants";
+import {
+  SECTS,
+  TEAM_RULES,
+  getSkillDisplay,
+  normalizeSlotNote,
+} from "@shared/constants";
 import { FormationDivisionConfig, getDivisionMode } from "@shared/divisionConfig";
 import { FormationValidationIssue } from "@shared/validation";
-import { PlacedSlotState, TapSelection } from "./types";
+import { PlacedSlotState, SlotAnchorRect, TapSelection } from "./types";
 
 interface TeamGridProps {
   layout: FormationDivisionConfig[];
@@ -32,7 +37,23 @@ interface TeamGridProps {
     slotIndex: number;
     discordId: string | null;
   }) => void;
-  onOpenSlotEditor: (slot: PlacedSlotState) => void;
+  onOpenSlotEditor: (
+    slot: PlacedSlotState,
+    anchorRect?: SlotAnchorRect | null
+  ) => void;
+}
+
+function readAnchorRect(target: HTMLElement): SlotAnchorRect | null {
+  const card = target.closest("[data-slot-card='1']") ?? target;
+  const r = card.getBoundingClientRect();
+  return {
+    top: r.top,
+    bottom: r.bottom,
+    left: r.left,
+    right: r.right,
+    width: r.width,
+    height: r.height,
+  };
 }
 
 function SlotRow({
@@ -66,7 +87,7 @@ function SlotRow({
   onTap: () => void;
   onQuickAdd?: () => void;
   onRemoveManual?: () => void;
-  onEdit: () => void;
+  onEdit: (anchorRect: SlotAnchorRect | null) => void;
 }) {
   const dropId = `slot:${divisionIndex}:${teamIndex}:${slotIndex}`;
   const { setNodeRef: setDropRef, isOver } = useDroppable({
@@ -132,10 +153,12 @@ function SlotRow({
   }
 
   const sect = SECTS[placed.sectCode];
-  const skillMeta = getSkillMeta(placed.assignedSkill);
+  const skillDisplay = getSkillDisplay(placed.assignedSkill);
+  const cleanNote = normalizeSlotNote(placed.note);
 
   return (
     <div
+      data-slot-card="1"
       ref={(node) => {
         setDropRef(node);
         setDragRef(node);
@@ -144,7 +167,11 @@ function SlotRow({
       {...(tapMode ? {} : attributes)}
       onClick={onTap}
       style={{ borderLeftColor: sect.colorHex, borderLeftWidth: 3 }}
-      className={`group flex min-h-[44px] select-none items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-xs transition-all duration-150 lg:h-11 lg:py-0 ${
+      className={`group flex select-none items-center justify-between gap-2 rounded-lg border px-2.5 text-xs transition-all duration-150 ${
+        cleanNote
+          ? "min-h-[54px] py-1.5 lg:min-h-[52px] lg:h-auto lg:py-1.5"
+          : "min-h-[44px] py-1 lg:h-11 lg:py-0"
+      } ${
         isOver
           ? "border-indigo-400 bg-indigo-500/25 ring-2 ring-indigo-500/30"
           : isSelected
@@ -160,19 +187,31 @@ function SlotRow({
           alt={sect.shortName}
           className="h-5 w-5 shrink-0 object-contain"
         />
-        <span className="truncate text-sm font-semibold text-slate-100">
-          {placed.ingameName}
-        </span>
-        {placed.isGuest && (
-          <span className="shrink-0 rounded-md border border-cyan-500/25 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
-            [Scrim]
-          </span>
-        )}
-        {isManualAdd && (
-          <span className="shrink-0 rounded-md border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200/80">
-            Thêm tay
-          </span>
-        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-sm font-semibold leading-tight text-slate-100">
+              {placed.ingameName}
+            </span>
+            {placed.isGuest && (
+              <span className="shrink-0 rounded-md border border-cyan-500/25 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
+                [Scrim]
+              </span>
+            )}
+            {isManualAdd && (
+              <span className="shrink-0 rounded-md border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200/80">
+                Thêm tay
+              </span>
+            )}
+          </div>
+          {cleanNote && (
+            <div className="mt-0.5 flex min-w-0 items-center gap-1 text-[10px] leading-tight text-amber-300/90">
+              <span className="shrink-0" aria-hidden="true">
+                ✎
+              </span>
+              <span className="truncate italic">{cleanNote}</span>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
@@ -198,7 +237,7 @@ function SlotRow({
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
-              onEdit();
+              onEdit(readAnchorRect(e.currentTarget));
             }}
             title="Team Lead"
             aria-label={`Chỉnh vai trò Lead cho ${placed.ingameName}`}
@@ -207,26 +246,42 @@ function SlotRow({
             <Crown className="h-3 w-3" />
           </button>
         )}
-        {skillMeta && (
-          <button
-            type="button"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              onEdit();
-            }}
-            style={{
-              borderColor: skillMeta.borderHex,
-              background: skillMeta.bgGradient ?? skillMeta.bgRgba,
-              color: skillMeta.textHex,
-            }}
-            title="Đổi tuyệt kĩ"
-            aria-label={`Đổi tuyệt kĩ cho ${placed.ingameName}`}
-            className="shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-opacity hover:opacity-90"
-          >
-            {skillMeta.label}
-          </button>
-        )}
+        {skillDisplay &&
+          (skillDisplay.isCustom || !skillDisplay.meta ? (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit(readAnchorRect(e.currentTarget));
+              }}
+              title={`Tuyệt kĩ tự nhập: ${skillDisplay.label}`}
+              aria-label={`Đổi tuyệt kĩ cho ${placed.ingameName}`}
+              className="max-w-[120px] shrink-0 truncate whitespace-nowrap rounded-md border border-dashed border-slate-400/60 bg-slate-700/60 px-1.5 py-0.5 text-[10px] font-semibold text-slate-100 transition-opacity hover:opacity-90"
+            >
+              {skillDisplay.label}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit(readAnchorRect(e.currentTarget));
+              }}
+              style={{
+                borderColor: skillDisplay.meta.borderHex,
+                background:
+                  skillDisplay.meta.bgGradient ?? skillDisplay.meta.bgRgba,
+                color: skillDisplay.meta.textHex,
+              }}
+              title="Đổi tuyệt kĩ"
+              aria-label={`Đổi tuyệt kĩ cho ${placed.ingameName}`}
+              className="max-w-[120px] shrink-0 truncate whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-opacity hover:opacity-90"
+            >
+              {skillDisplay.label}
+            </button>
+          ))}
         {isManualAdd && canManualAdd && onRemoveManual && (
           <button
             type="button"
@@ -252,10 +307,11 @@ function SlotRow({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            onEdit();
+            onEdit(readAnchorRect(e.currentTarget));
           }}
-          title="Chỉnh tag / skill / gỡ"
-          className="rounded-md p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+          title="Chỉnh tuyệt kĩ / ghi chú / gỡ"
+          aria-label={`Chỉnh ô ${placed.ingameName}`}
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-white/[0.08] bg-slate-900/70 text-slate-300 transition-colors hover:bg-white/10 hover:text-white lg:h-auto lg:w-auto lg:border-transparent lg:bg-transparent lg:p-1 lg:text-slate-400"
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
         </button>
@@ -451,8 +507,8 @@ export default function TeamGrid({
                                 ? () => onRemoveManualSignup(placed.discordId, placed.ingameName)
                                 : undefined
                             }
-                            onEdit={() => {
-                              if (placed) onOpenSlotEditor(placed);
+                            onEdit={(anchorRect) => {
+                              if (placed) onOpenSlotEditor(placed, anchorRect);
                             }}
                           />
                         );

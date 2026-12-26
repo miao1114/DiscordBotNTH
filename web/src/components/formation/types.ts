@@ -105,6 +105,7 @@ export interface PlacedSlotState {
   isGuest: boolean;
   isManualAdd?: boolean;
   assignedSkill: string | null;
+  note?: string | null;
   isTeamLead: boolean;
   isTowerOverflow?: boolean;
   isTowerFiller?: boolean;
@@ -126,6 +127,7 @@ export interface EventBuilderPayload {
     sect_code: SectCode | null;
     is_guest: boolean;
     assigned_skill: string | null;
+    note?: string | null;
     is_team_lead: boolean;
   }>;
   templates: FormationTemplateDto[];
@@ -150,6 +152,15 @@ export interface PoolPlayerView {
   isRoleProtected: boolean;
   matchesPlayed: number;
   topDivision: { divisionKey: string; count: number } | null;
+}
+
+export interface SlotAnchorRect {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  width: number;
+  height: number;
 }
 
 export type TapSelection =

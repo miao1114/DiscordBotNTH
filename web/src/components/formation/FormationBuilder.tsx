@@ -38,8 +38,10 @@ import {
   SectCode,
   TEAM_RULES,
   ToVanSkillType,
+  isCustomSkill,
   isTruongCaGroupSkill,
   normalizeSkillCode,
+  normalizeSlotNote,
 } from "@shared/constants";
 import {
   FormationDivisionConfig,
@@ -92,6 +94,7 @@ import {
   MemberProfileDto,
   PlacedSlotState,
   PoolPlayerView,
+  SlotAnchorRect,
   StaticGroupDto,
   TapSelection,
 } from "./types";
@@ -147,11 +150,13 @@ export default function FormationBuilder({
   });
   const [continuousFill, setContinuousFill] = useState<boolean>(false);
   const [mobileActiveDivision, setMobileActiveDivision] = useState<number | "ALL">("ALL");
-  const [editingSlotCoord, setEditingSlotCoord] = useState<{
+  const [editingSlotState, setEditingSlotState] = useState<{
     divisionIndex: number;
     teamIndex: number;
     slotIndex: number;
+    anchorRect: SlotAnchorRect | null;
   } | null>(null);
+  const [sessionCustomSkills, setSessionCustomSkills] = useState<string[]>([]);
 
   const [onboardingOpen, setOnboardingOpen] = useState<boolean>(false);
   const [strategyOpen, setStrategyOpen] = useState<boolean>(false);
@@ -225,13 +230,18 @@ export default function FormationBuilder({
 
   // Khóa cuộn nền body khi Bottom Sheet Mobile đang mở
   useEffect(() => {
-    if (!isMobileViewport || (!mobileToolsOpen && !mobilePoolSheet.open)) return;
+    if (
+      !isMobileViewport ||
+      (!mobileToolsOpen && !mobilePoolSheet.open && !editingSlotState)
+    ) {
+      return;
+    }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [isMobileViewport, mobileToolsOpen, mobilePoolSheet.open]);
+  }, [isMobileViewport, mobileToolsOpen, mobilePoolSheet.open, editingSlotState]);
 
   // Reset tab Đoàn Mobile nếu layout đổi làm đoàn đang lọc không còn hoặc 0 team
   useEffect(() => {
@@ -335,6 +345,7 @@ export default function FormationBuilder({
             isManualAdd: manualSignupSet.has(s.discord_id!),
             assignedSkill:
               normalizeSkillCode(s.assigned_skill) ?? s.assigned_skill ?? null,
+            note: normalizeSlotNote(s.note),
             isTeamLead: Boolean(s.is_team_lead),
           }));
 
@@ -672,8 +683,13 @@ export default function FormationBuilder({
         preferredToVanSkill,
       });
 
-      setSlots(
-        result.slots.map((s) => ({
+      setSlots((prev) => {
+        const noteByDiscordId = new Map<string, string | null>();
+        for (const s of prev) {
+          const clean = normalizeSlotNote(s.note);
+          if (clean) noteByDiscordId.set(s.discordId, clean);
+        }
+        return result.slots.map((s) => ({
           divisionIndex: s.divisionIndex,
           teamIndex: s.teamIndex,
           slotIndex: s.slotIndex,
@@ -683,11 +699,12 @@ export default function FormationBuilder({
           isGuest: s.isGuest,
           isManualAdd: manualAddIds.has(s.discordId),
           assignedSkill: s.assignedSkill,
+          note: noteByDiscordId.get(s.discordId) ?? null,
           isTeamLead: s.isTeamLead,
           isTowerOverflow: s.isTowerOverflow,
           isTowerFiller: s.isTowerFiller,
-        }))
-      );
+        }));
+      });
       setSolverDiagnostics(result.diagnostics);
       setSolverBannerCollapsed(false);
       setTapSelection(null);
@@ -808,6 +825,7 @@ export default function FormationBuilder({
         isGuest: player.isGuest,
         isManualAdd: Boolean(player.isManualAdd),
         assignedSkill,
+        note: null,
         isTeamLead: false,
       };
     },
@@ -1161,10 +1179,11 @@ export default function FormationBuilder({
       // Nếu không bật tapMode trên Desktop và bấm vào ô đã có người -> mở chỉnh nhanh
       if (!effectiveTapMode) {
         if (coord.discordId) {
-          setEditingSlotCoord({
+          setEditingSlotState({
             divisionIndex: coord.divisionIndex,
             teamIndex: coord.teamIndex,
             slotIndex: coord.slotIndex,
+            anchorRect: null,
           });
         }
         return;
@@ -1441,16 +1460,45 @@ export default function FormationBuilder({
   }
 
   const editingSlot = useMemo(() => {
-    if (!editingSlotCoord) return null;
+    if (!editingSlotState) return null;
     return (
       slots.find(
         (s) =>
-          s.divisionIndex === editingSlotCoord.divisionIndex &&
-          s.teamIndex === editingSlotCoord.teamIndex &&
-          s.slotIndex === editingSlotCoord.slotIndex
+          s.divisionIndex === editingSlotState.divisionIndex &&
+          s.teamIndex === editingSlotState.teamIndex &&
+          s.slotIndex === editingSlotState.slotIndex
       ) ?? null
     );
-  }, [editingSlotCoord, slots]);
+  }, [editingSlotState, slots]);
+
+  const recentCustomSkills = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const addSkill = (raw?: string | null) => {
+      if (!raw || !isCustomSkill(raw)) return;
+      const trimmed = raw.trim();
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(trimmed);
+    };
+    for (const sk of sessionCustomSkills) {
+      addSkill(sk);
+    }
+    for (const s of slots) {
+      addSkill(s.assignedSkill);
+    }
+    return out;
+  }, [sessionCustomSkills, slots]);
+
+  const handleRememberCustomSkill = useCallback((skill: string) => {
+    const trimmed = skill.trim();
+    if (!trimmed || !isCustomSkill(trimmed)) return;
+    setSessionCustomSkills((prev) => {
+      const lower = trimmed.toLowerCase();
+      return [trimmed, ...prev.filter((s) => s.toLowerCase() !== lower)].slice(0, 12);
+    });
+  }, []);
 
   const editingSlotDivisionMode = useMemo(() => {
     if (!editingSlot) return undefined;
@@ -2199,11 +2247,12 @@ export default function FormationBuilder({
               tapMode={effectiveTapMode}
               tapSelection={tapSelection}
               onTapSlot={handleTapSlot}
-              onOpenSlotEditor={(slot) =>
-                setEditingSlotCoord({
+              onOpenSlotEditor={(slot, anchorRect) =>
+                setEditingSlotState({
                   divisionIndex: slot.divisionIndex,
                   teamIndex: slot.teamIndex,
                   slotIndex: slot.slotIndex,
+                  anchorRect: anchorRect ?? null,
                 })
               }
             />
@@ -2302,7 +2351,11 @@ export default function FormationBuilder({
       <SlotEditPopover
         slot={editingSlot}
         divisionMode={editingSlotDivisionMode}
-        onClose={() => setEditingSlotCoord(null)}
+        isMobileViewport={isMobileViewport}
+        anchorRect={editingSlotState?.anchorRect ?? null}
+        recentCustomSkills={recentCustomSkills}
+        onRememberCustomSkill={handleRememberCustomSkill}
+        onClose={() => setEditingSlotState(null)}
         onUpdateSlot={(coord, patch) => {
           setSlots((prev) =>
             prev.map((s) =>

@@ -190,7 +190,8 @@ CREATE TABLE IF NOT EXISTS formation_slots (
   ingame_name TEXT,
   sect_code TEXT,
   is_guest BOOLEAN NOT NULL DEFAULT FALSE,
-  assigned_skill TEXT,             -- VD: 'Lưu Phong', 'Trường Ca / Điệp Vũ'...
+  assigned_skill TEXT,             -- Mã skill chuẩn (VD: 'LUU_PHONG', 'TRUONG_CA_DIEP_VU'...) hoặc tuyệt kĩ tự nhập (tối đa 18 ký tự)
+  note TEXT,                       -- Ghi chú chiến thuật riêng của ô (dòng phụ dưới tên, tối đa 40 ký tự)
   is_team_lead BOOLEAN NOT NULL DEFAULT FALSE,
   has_mic BOOLEAN NOT NULL DEFAULT FALSE,
   UNIQUE (formation_id, division_index, team_index, slot_index)
